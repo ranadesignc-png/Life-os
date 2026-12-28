@@ -1,26 +1,26 @@
 /* FAMILY GUARD — LIFE OS Service Worker (Hors-ligne natif) */
-const CACHE_NAME = 'family-guard-life-os-cache-v3';
+const CACHE_NAME = 'family-guard-life-os-cache-v4';
 const CORE_ASSETS = [
-  '/',
-  '/index.html',
-  '/styles.css',
-  '/app.js',
-  '/manifest.json',
-  '/apple-touch-icon.png',
-  '/pwa-192x192.png',
-  '/pwa-512x512.png',
-  '/pwa-maskable-512x512.png',
-  '/src/assets/images/anime_home_house_1798493742696.jpg',
-  '/src/assets/images/anime_walid_avatar_1798493742617.jpg',
-  '/src/assets/images/anime_runner_hero_1798493742507.jpg',
-  '/src/assets/images/anime_mountain_goal_1798493743767.jpg',
-  '/src/assets/images/anime_progression_torii_1798493744249.jpg',
-  '/src/assets/images/anime_zen_lotus_1798493743843.jpg',
-  '/src/assets/images/anime_icon_home_1798495397640.jpg',
-  '/src/assets/images/anime_icon_finances_1798495397899.jpg',
-  '/src/assets/images/anime_icon_sport_1798495397876.jpg',
-  '/src/assets/images/anime_icon_progress_1798495398295.jpg',
-  '/src/assets/images/anime_icon_more_1798495398797.jpg',
+  './',
+  './index.html',
+  './styles.css',
+  './app.js',
+  './manifest.json',
+  './apple-touch-icon.png',
+  './pwa-192x192.png',
+  './pwa-512x512.png',
+  './pwa-maskable-512x512.png',
+  './src/assets/images/anime_home_house_1798493742696.jpg',
+  './src/assets/images/anime_walid_avatar_1798493742617.jpg',
+  './src/assets/images/anime_runner_hero_1798493742507.jpg',
+  './src/assets/images/anime_mountain_goal_1798493743767.jpg',
+  './src/assets/images/anime_progression_torii_1798493744249.jpg',
+  './src/assets/images/anime_zen_lotus_1798493743843.jpg',
+  './src/assets/images/anime_icon_home_1798495397640.jpg',
+  './src/assets/images/anime_icon_finances_1798495397899.jpg',
+  './src/assets/images/anime_icon_sport_1798495397876.jpg',
+  './src/assets/images/anime_icon_progress_1798495398295.jpg',
+  './src/assets/images/anime_icon_more_1798495398797.jpg',
 ];
 
 self.addEventListener('install', (event) => {
@@ -52,7 +52,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match('/index.html'));
+        .catch(() => caches.match('./index.html'));
     })
   );
 });

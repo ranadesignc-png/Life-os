@@ -10,12 +10,12 @@
   const LEGACY_KEY = 'family_guard_life_os_v1';
 
   const ANIME_ASSETS = {
-    homeHouse: '/src/assets/images/anime_home_house_1798493742696.jpg',
-    walidAvatar: '/src/assets/images/anime_walid_avatar_1798493742617.jpg',
-    runnerHero: '/src/assets/images/anime_runner_hero_1798493742507.jpg',
-    mountainGoal: '/src/assets/images/anime_mountain_goal_1798493743767.jpg',
-    progressionTorii: '/src/assets/images/anime_progression_torii_1798493744249.jpg',
-    zenLotus: '/src/assets/images/anime_zen_lotus_1798493743843.jpg',
+    homeHouse: './src/assets/images/anime_home_house_1798493742696.jpg',
+    walidAvatar: './src/assets/images/anime_walid_avatar_1798493742617.jpg',
+    runnerHero: './src/assets/images/anime_runner_hero_1798493742507.jpg',
+    mountainGoal: './src/assets/images/anime_mountain_goal_1798493743767.jpg',
+    progressionTorii: './src/assets/images/anime_progression_torii_1798493744249.jpg',
+    zenLotus: './src/assets/images/anime_zen_lotus_1798493743843.jpg',
   };
 
   const EXPENSE_TAGS = ['Nécessaire', 'Plaisir choisi', 'Évitable', 'Regrettable'];
@@ -3469,7 +3469,7 @@
   // PWA Service Worker & Prompt d'installation
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
     });
   }
   window.addEventListener('beforeinstallprompt', (e) => {
