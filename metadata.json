@@ -1,0 +1,6 @@
+{
+  "name": "Family Guard Life OS",
+  "description": "Tableau de bord personnel et familial en HTML, CSS et JavaScript pour gérer budget, enveloppes, activités, progression, stock maison et objectifs.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>Family Guard — Life OS</title>
+    <meta
+      name="description"
+      content="Assistant familial intelligent en HTML, CSS et JavaScript ES6 natif, installable sur iPhone 16 avec mode hors-ligne et illustrations anime."
+    />
+    <meta property="og:title" content="Family Guard — Life OS" />
+    <meta
+      property="og:description"
+      content="Assistant familial intelligent en HTML, CSS et JavaScript ES6 natif, installable sur iPhone 16 avec mode hors-ligne et illustrations anime."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#07102a" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="FamilyGuard" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" href="/pwa-192x192.png" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="desktop-stage-bg" aria-hidden="true">
+      <div class="stage-glow stage-glow-1"></div>
+      <div class="stage-glow stage-glow-2"></div>
+      <div class="stage-stars"></div>
+    </div>
+
+    <div class="device-stage">
+      <div class="iphone16-frame" id="iphone-frame">
+        <span class="hw-btn hw-mute" aria-hidden="true"></span>
+        <span class="hw-btn hw-vol-up" aria-hidden="true"></span>
+        <span class="hw-btn hw-vol-down" aria-hidden="true"></span>
+        <span class="hw-btn hw-power" aria-hidden="true"></span>
+
+        <div class="iphone16-screen" id="iphone-screen">
+          <div class="screen-ambient-bg" id="screen-ambient-bg" aria-hidden="true">
+            <img
+              id="ambient-bg-img"
+              src="/src/assets/images/anime_home_house_1798493742696.jpg"
+              alt=""
+              referrerpolicy="no-referrer"
+            />
+            <div class="screen-ambient-scrim"></div>
+          </div>
+
+          <div class="ios-statusbar" aria-hidden="true">
+            <span class="ios-time" id="ios-clock">9:41</span>
+            <span class="dynamic-island"><span class="di-camera"></span></span>
+            <span class="ios-indicators">
+              <svg width="16" height="11" viewBox="0 0 18 12" fill="currentColor">
+                <rect x="0" y="7" width="3" height="5" rx="1" />
+                <rect x="4.6" y="5" width="3" height="7" rx="1" />
+                <rect x="9.2" y="2.5" width="3" height="9.5" rx="1" />
+                <rect x="13.8" y="0" width="3" height="12" rx="1" />
+              </svg>
+              <svg width="15" height="11" viewBox="0 0 16 12" fill="currentColor">
+                <path d="M8 9.8a1.5 1.5 0 100 3 1.5 1.5 0 000-3z" transform="translate(0 -1.5)" />
+                <path d="M4.6 7.4a5 5 0 016.8 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                <path d="M1.8 4.4a9 9 0 0112.4 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+              </svg>
+              <svg width="24" height="11" viewBox="0 0 26 12" fill="none">
+                <rect x="0.8" y="1" width="21" height="10" rx="2.6" stroke="currentColor" stroke-width="1.3" opacity="0.6" />
+                <rect x="2.6" y="2.6" width="16" height="6.8" rx="1.4" fill="currentColor" />
+                <path d="M23.5 4.2v3.6a1.6 1.6 0 000-3.6z" fill="currentColor" opacity="0.5" />
+              </svg>
+            </span>
+          </div>
+
+          <!-- Bannière hors-ligne (affichée uniquement sans réseau) -->
+          <div class="offline-bar" id="offline-bar" hidden>
+            Mode hors-ligne · Données locales utilisées
+          </div>
+
+          <main class="app-scroll" id="main-content" aria-live="polite"></main>
+
+          <!-- Bouton flottant d'ajout rapide (saisie express) -->
+          <button class="fab-btn" id="fab-quick-add" type="button" aria-label="Saisie rapide">
+            <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
+
+          <!-- Barre de navigation avec 5 icônes ANIME animées -->
+          <nav class="bottom-nav" aria-label="Navigation principale">
+            <button class="bottom-nav-btn active" data-nav="accueil" type="button">
+              <span class="bottom-nav-indicator"></span>
+              <span class="anime-nav-icon">
+                <img src="/src/assets/images/anime_icon_home_1798495397640.jpg" alt="Accueil" referrerpolicy="no-referrer" />
+              </span>
+              <span class="nav-label">Accueil</span>
+            </button>
+            <button class="bottom-nav-btn" data-nav="finances" type="button">
+              <span class="bottom-nav-indicator"></span>
+              <span class="anime-nav-icon">
+                <img src="/src/assets/images/anime_icon_finances_1798495397899.jpg" alt="Finances" referrerpolicy="no-referrer" />
+              </span>
+              <span class="nav-label">Finances</span>
+            </button>
+            <button class="bottom-nav-btn" data-nav="activites" type="button">
+              <span class="bottom-nav-indicator"></span>
+              <span class="anime-nav-icon">
+                <img src="/src/assets/images/anime_icon_sport_1798495397876.jpg" alt="Activités" referrerpolicy="no-referrer" />
+              </span>
+              <span class="nav-label">Activités</span>
+            </button>
+            <button class="bottom-nav-btn" data-nav="progression" type="button">
+              <span class="bottom-nav-indicator"></span>
+              <span class="anime-nav-icon">
+                <img src="/src/assets/images/anime_icon_progress_1798495398295.jpg" alt="Progression" referrerpolicy="no-referrer" />
+              </span>
+              <span class="nav-label">Progression</span>
+            </button>
+            <button class="bottom-nav-btn" data-nav="plus" type="button">
+              <span class="bottom-nav-indicator"></span>
+              <span class="anime-nav-icon">
+                <img src="/src/assets/images/anime_icon_more_1798495398797.jpg" alt="Plus" referrerpolicy="no-referrer" />
+              </span>
+              <span class="nav-label">Plus</span>
+            </button>
+          </nav>
+
+          <div class="ios-home-indicator" aria-hidden="true"><span></span></div>
+
+          <!-- Verrou PIN optionnel -->
+          <div class="pin-lock-overlay" id="pin-lock-overlay" hidden></div>
+
+          <!-- Modale / Bottom Sheet -->
+          <div class="modal-backdrop" id="modal-backdrop" hidden>
+            <div class="modal-sheet" id="modal-sheet" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+              <div class="modal-handle" aria-hidden="true"></div>
+              <div class="modal-header">
+                <h2 class="modal-title" id="modal-title"></h2>
+                <button class="icon-btn" id="modal-close" type="button" aria-label="Fermer">
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+                    <path d="M18 6L6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+              <div class="modal-body" id="modal-body"></div>
+            </div>
+          </div>
+
+          <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+        </div>
+      </div>
+    </div>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
