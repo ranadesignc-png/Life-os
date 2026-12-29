@@ -1,5 +1,5 @@
 /* FAMILY GUARD — LIFE OS Service Worker (Hors-ligne natif) */
-const CACHE_NAME = 'family-guard-life-os-cache-v4';
+const CACHE_NAME = 'family-guard-life-os-cache-v5';
 const CORE_ASSETS = [
   './',
   './index.html',
