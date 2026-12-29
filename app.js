@@ -1801,15 +1801,20 @@
         reader.onload = () => {
           try {
             const parsed = JSON.parse(String(reader.result));
-            if (!parsed || !Array.isArray(parsed.envelopes)) {
+            const isLegacyBundle = Boolean(parsed && (parsed.life31 || parsed.import21?.data));
+            if (!parsed || (!Array.isArray(parsed.envelopes) && !isLegacyBundle)) {
               showToast('Fichier JSON invalide.');
               return;
             }
+            const nextData = isLegacyBundle ? convertLegacyFamilyGuardImport(parsed) : parsed;
+            const summaryMsg = isLegacyBundle
+              ? `Sauvegarde Family Guard détectée : ${nextData.envelopes.length} enveloppes, ${nextData.expenses.length} dépenses, ${nextData.bills.length} factures, ${nextData.stockItems.length} produits, ${nextData.shoppingList.length} courses. Remplacer les données actuelles ?`
+              : 'Les données actuelles seront remplacées par le fichier JSON importé.';
             openConfirmModal(
               'Importer la sauvegarde ?',
-              'Les données actuelles seront remplacées par le fichier JSON importé.',
+              summaryMsg,
               () => {
-                state = normalizeState(parsed);
+                state = normalizeState(nextData);
                 saveState();
                 render();
                 showToast('Sauvegarde restaurée avec succès');
@@ -1817,11 +1822,298 @@
             );
           } catch (_) {
             showToast('Impossible de lire le fichier JSON.');
+          } finally {
+            importInput.value = '';
           }
         };
         reader.readAsText(file);
       };
     }
+  }
+
+  function convertLegacyFamilyGuardImport(raw) {
+    const l31 = raw.life31 || null;
+    const d21 = raw.import21?.data || null;
+    const exportDate = (raw.import21?.exportedAt || todayISO()).slice(0, 10);
+    const mk = exportDate.slice(0, 7) || currentMonthKey();
+
+    const pickIcon = (name) => {
+      const n = String(name || '').toLowerCase();
+      if (n.includes('alim') || n.includes('course')) return 'basket';
+      if (n.includes('voiture') || n.includes('auto') || n.includes('transp')) return 'car';
+      if (n.includes('sant')) return 'heart';
+      if (n.includes('ménag') || n.includes('menag') || n.includes('maison')) return 'home';
+      if (n.includes('enfant') || n.includes('famil')) return 'family';
+      return 'gamepad';
+    };
+
+    const freqMap = { 1: 'mensuel', 3: 'trimestriel', 6: 'semestriel', 12: 'annuel' };
+    const freqStrMap = { monthly: 'mensuel', quarterly: 'trimestriel', semiannual: 'semestriel', yearly: 'annuel' };
+
+    // 1. Enveloppes (préférence life31 en millimes ÷ 1000)
+    const envSource = l31?.env?.length
+      ? l31.env.map((e) => ({
+          id: String(e.id),
+          name: String(e.name || 'Enveloppe').trim(),
+          budget: roundDT(Number(e.budget || 0) / 1000),
+          color: e.color || '#50d6a0',
+        }))
+      : (d21?.envelopes || []).map((e) => ({
+          id: String(e.id),
+          name: e.name === 'DePersonel' ? 'Personnel' : String(e.name || 'Enveloppe').trim(),
+          budget: roundDT(Number(e.budget || 0)),
+          color: e.color || '#50d6a0',
+        }));
+
+    const envelopes = envSource.map((e) => ({
+      id: e.id,
+      name: e.name,
+      icon: pickIcon(e.name),
+      budget: e.budget,
+      color: e.color,
+      carryoverByMonth: { [mk]: 0 },
+      allocatedByMonth: { [mk]: e.budget },
+    }));
+    const envIds = new Set(envelopes.map((e) => e.id));
+
+    // 2. Dépenses (fusion sans doublon de import21 + nouvelles dépenses life31)
+    const expMap = new Map();
+    const guessTag = (name, cat) => {
+      const s = `${name} ${cat}`.toLowerCase();
+      if (s.includes('tabac') || s.includes('café') || s.includes('cafe') || s.includes('express') || s.includes('jus')) return 'Évitable';
+      if (s.includes('brioche') || s.includes('broche') || s.includes('bean&bounce')) return 'Plaisir choisi';
+      return 'Nécessaire';
+    };
+
+    const pushExp = (item) => {
+      const key = String(item.id);
+      if (expMap.has(key)) return;
+      expMap.set(key, item);
+    };
+
+    if (l31?.log?.length) {
+      l31.log
+        .filter((x) => x.type === 'dépense')
+        .forEach((x) => {
+          const noteParts = [];
+          if (x.person) noteParts.push(x.person);
+          if (x.note) noteParts.push(x.note);
+          const d = x.date || exportDate;
+          const time = x.time || '12:00';
+          const rawEnv = x.env ? String(x.env) : null;
+          pushExp({
+            id: `exp-${x.id}`,
+            envelopeId: rawEnv && envIds.has(rawEnv) ? rawEnv : 'env-hist-import',
+            description: String(x.label || 'Dépense').trim(),
+            amount: roundDT(Number(x.amount || 0) / 1000),
+            dateTime: `${d} ${time}`,
+            monthKey: d.slice(0, 7) || mk,
+            category: String(x.cat || 'Autre').trim(),
+            note: noteParts.join(' · '),
+            tag: guessTag(x.label || '', x.cat || ''),
+          });
+        });
+    } else if (d21?.expenses?.length) {
+      d21.expenses.forEach((x) => {
+        const noteParts = [];
+        if (x.person) noteParts.push(x.person);
+        if (x.note) noteParts.push(x.note);
+        const d = x.date || exportDate;
+        const rawEnv = x.envelope ? String(x.envelope) : null;
+        pushExp({
+          id: `exp-${x.id}`,
+          envelopeId: rawEnv && envIds.has(rawEnv) ? rawEnv : 'env-hist-import',
+          description: String(x.name || 'Dépense').trim(),
+          amount: roundDT(Number(x.amount || 0)),
+          dateTime: `${d} 12:00`,
+          monthKey: d.slice(0, 7) || mk,
+          category: String(x.cat || 'Autre').trim(),
+          note: noteParts.join(' · '),
+          tag: guessTag(x.name || '', x.cat || ''),
+        });
+      });
+    }
+
+    const expenses = Array.from(expMap.values()).sort((a, b) => (a.dateTime < b.dateTime ? 1 : -1));
+    const legacyExps = expenses.filter((x) => x.envelopeId === 'env-hist-import' && x.monthKey === mk);
+    if (legacyExps.length > 0) {
+      const legacySum = roundDT(legacyExps.reduce((s, x) => s + x.amount, 0));
+      envelopes.push({
+        id: 'env-hist-import',
+        name: 'Historique importé',
+        icon: 'home',
+        budget: legacySum,
+        color: '#60a5fa',
+        carryoverByMonth: { [mk]: 0 },
+        allocatedByMonth: { [mk]: legacySum },
+      });
+    }
+
+    // 3. Factures
+    const billLastPaidMap = new Map((d21?.bills || []).map((b) => [String(b.id), b.lastPaid || null]));
+    const bills = l31?.bills?.length
+      ? l31.bills.map((b) => {
+          const lp = billLastPaidMap.get(String(b.id));
+          return {
+            id: `bill-${b.id}`,
+            name: String(b.name || 'Facture').trim(),
+            amount: roundDT(Number(b.amount || 0) / 1000),
+            frequency: freqMap[b.months] || 'mensuel',
+            dueDate: b.date || exportDate,
+            provisioned: roundDT(Number(b.prov || 0) / 1000),
+            paidHistory: lp ? [{ date: lp, amount: roundDT(Number(b.amount || 0) / 1000), fromProvision: 0 }] : [],
+          };
+        })
+      : (d21?.bills || []).map((b) => ({
+          id: `bill-${b.id}`,
+          name: String(b.name || 'Facture').trim(),
+          amount: roundDT(Number(b.amount || 0)),
+          frequency: freqStrMap[b.freq] || 'mensuel',
+          dueDate: b.due || exportDate,
+          provisioned: roundDT(Number(b.reserveBalance || 0)),
+          paidHistory: b.lastPaid ? [{ date: b.lastPaid, amount: roundDT(Number(b.amount || 0)), fromProvision: 0 }] : [],
+        }));
+
+    // 4. Stock maison (ignore les entrées vides / "0")
+    const stockIcon = (name, cat) => {
+      const s = `${name} ${cat}`.toLowerCase();
+      if (s.includes('eau')) return 'water';
+      if (s.includes('huile')) return 'oil';
+      if (s.includes('lait') || s.includes('yaourt')) return 'milk';
+      if (s.includes('pain')) return 'bread';
+      if (s.includes('boite') || s.includes('tomate')) return 'can';
+      return 'can';
+    };
+    const rawStock = l31?.stock?.length ? l31.stock : (d21?.stock || []);
+    const stockItems = rawStock
+      .filter((s) => {
+        const nm = String(s.name || '').trim();
+        return nm.length > 0 && nm !== '0';
+      })
+      .map((s) => ({
+        id: `st-${s.id}`,
+        name: String(s.name).trim(),
+        qty: Number(s.qty || 0),
+        unit: String(s.unit || 'unités').trim() || 'unités',
+        price: roundDT(Number(s.price || 0)),
+        category: String(s.cat || s.zone || 'Alimentation').trim(),
+        purchasedAt: exportDate,
+        expiryDate: '',
+        minThreshold: Number(s.min || 0),
+        isMajorPurchase: false,
+        icon: stockIcon(s.name, s.cat || s.zone || ''),
+        priceHistory: s.price ? [{ date: exportDate, price: roundDT(Number(s.price)) }] : [],
+        history: [{ date: exportDate, type: 'Entrée', delta: Number(s.qty || 0), note: 'Import Family Guard' }],
+      }));
+
+    // 5. Liste de courses
+    const shoppingList = (d21?.shopping || []).map((sh) => {
+      const match = stockItems.find((it) => it.name.toLowerCase() === String(sh.name || '').trim().toLowerCase());
+      return {
+        id: `shop-${sh.id}`,
+        name: String(sh.name || '').trim(),
+        qty: Number(sh.qty || 1),
+        price: match ? match.price : 1,
+        checked: false,
+        stockId: match ? match.id : null,
+      };
+    });
+
+    // 6. Épargne & réserves protégées
+    const savingsSpaces = l31?.save?.length
+      ? l31.save.map((s) => ({
+          id: String(s.id),
+          name: String(s.name || 'Épargne').trim(),
+          type: String(s.kind || '').toLowerCase().includes('protég') ? 'protected' : 'general',
+          balance: roundDT(Number(s.bal || 0) / 1000),
+          target: Math.max(roundDT(Number(s.bal || 0) / 1000), String(s.kind || '').toLowerCase().includes('protég') ? 1000 : 3000),
+          history: [{ id: uid('sh'), date: exportDate, delta: roundDT(Number(s.bal || 0) / 1000), note: 'Import Family Guard' }],
+        }))
+      : [
+          { id: 'sav-gen', name: 'Épargne générale', type: 'general', balance: roundDT(Number(d21?.savings || 0)), target: 3000, history: [] },
+          ...(d21?.reserves || []).map((r) => ({
+            id: String(r.id),
+            name: String(r.name || 'Réserve').trim(),
+            type: 'protected',
+            balance: roundDT(Number(r.amount || 0)),
+            target: 1000,
+            history: [],
+          })),
+        ];
+
+    // 7. Dettes & argent à recevoir (jamais inclus dans le disponible)
+    const moneyToReceive = (l31?.claims?.length ? l31.claims : (d21?.debts || []).filter((d) => d.type === 'receive')).map((c) => {
+      const isL31 = c.total !== undefined;
+      return {
+        id: `rec-${c.id}`,
+        person: String(c.name || c.person || 'Personne').trim(),
+        expectedAmount: roundDT(isL31 ? Number(c.total || 0) / 1000 : Number(c.amount || 0)),
+        expectedDate: c.date || c.due || exportDate,
+        receipts: [],
+      };
+    });
+
+    const debtsToPay = (l31?.debts?.length ? l31.debts : (d21?.debts || []).filter((d) => d.type !== 'receive')).map((d) => ({
+      id: `debt-${d.id}`,
+      counterparty: String(d.name || d.person || 'Organisme').trim(),
+      initialAmount: roundDT(l31?.debts?.length ? Number(d.total || d.amount || 0) / 1000 : Number(d.amount || 0)),
+      dueDate: d.date || d.due || exportDate,
+      payments: [],
+    }));
+
+    // 8. Objectifs / Projets
+    const rawGoals = l31?.goals?.length ? l31.goals : (d21?.projects || []);
+    const goals = rawGoals.map((g, idx) => ({
+      id: `g-${g.id}`,
+      category: String(g.cat || 'Familial').trim(),
+      title: String(g.name || 'Objectif').trim(),
+      current: Number(g.cur || 0),
+      target: Number(g.target || g.amount || 100),
+      unit: 'DT',
+      done: false,
+      isMain: idx === 0,
+    }));
+
+    // 9. Calcule openingCash pour que l'argent libre non alloué corresponde EXACTEMENT à free / available
+    const targetFree = l31 && typeof l31.free === 'number' ? roundDT(l31.free / 1000) : roundDT(Number(d21?.available || 0));
+    const totalAllocated = roundDT(envelopes.reduce((s, e) => s + Number(e.allocatedByMonth[mk] || 0), 0));
+
+    return {
+      schemaVersion: 3,
+      profile: {
+        name: 'Rana',
+        tagline: 'Ensemble vers une vie équilibrée',
+        currency: 'DT',
+      },
+      settings: { oledMode: false, pinHash: '' },
+      lastBackupAt: raw.import21?.exportedAt || new Date().toISOString(),
+      activeMonth: mk,
+      openingCash: roundDT(targetFree + totalAllocated),
+      incomes: [],
+      envelopes,
+      expenses,
+      transfers: [],
+      stockItems,
+      shoppingList,
+      debtsToPay,
+      moneyToReceive,
+      savingsSpaces,
+      bills,
+      billsDirectPaidByMonth: {},
+      debtPaidByMonth: {},
+      sport: {
+        program: { goal: '5 km', level: 'Débutant', sessionsPerWeek: 3, durationWeeks: 8, minutesPerSession: 30, equipment: '', days: ['Lun', 'Mer', 'Ven'], plan: [] },
+        sessions: [],
+      },
+      activities: {
+        streakDays: 0,
+        streakTarget: 30,
+        items: createDefaultState().activities.items.map((a) => ({ ...a, doneToday: false })),
+        logs: [],
+      },
+      avoidedExpenses: [],
+      goals,
+    };
   }
 
   function renderNavIcons() {

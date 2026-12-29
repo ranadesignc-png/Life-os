@@ -10,6 +10,31 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'serve-root-static-raw',
+        apply: 'serve',
+        configureServer(server) {
+          const mimeMap: Record<string, string> = {
+            '/styles.css': 'text/css; charset=utf-8',
+            '/app.js': 'application/javascript; charset=utf-8',
+            '/sw.js': 'application/javascript; charset=utf-8',
+            '/manifest.json': 'application/manifest+json; charset=utf-8',
+          };
+          server.middlewares.use((req, res, next) => {
+            const urlPath = (req.url || '').split('?')[0];
+            const mime = mimeMap[urlPath];
+            if (!mime) return next();
+            const filePath = path.resolve(__dirname, urlPath.slice(1));
+            if (fs.existsSync(filePath)) {
+              res.setHeader('Content-Type', mime);
+              res.setHeader('Cache-Control', 'no-cache');
+              fs.createReadStream(filePath).pipe(res);
+              return;
+            }
+            next();
+          });
+        },
+      },
       // Copies src/assets and root pure HTML/CSS/JS/PWA files into dist/
       // so the app works identically both standalone (root index.html / GitHub Pages)
       // and in Vite production builds. Do not remove.
