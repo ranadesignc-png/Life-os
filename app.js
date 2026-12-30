@@ -12,26 +12,39 @@
   const ANIME_ASSETS = {
     homeHouse: './src/assets/images/anime_home_house_1798493742696.jpg',
     walidAvatar: './src/assets/images/anime_walid_avatar_1798493742617.jpg',
-    runnerHero: './src/assets/images/anime_runner_hero_1798493742507.jpg',
     mountainGoal: './src/assets/images/anime_mountain_goal_1798493743767.jpg',
     progressionTorii: './src/assets/images/anime_progression_torii_1798493744249.jpg',
     zenLotus: './src/assets/images/anime_zen_lotus_1798493743843.jpg',
   };
 
   const EXPENSE_TAGS = ['Nécessaire', 'Plaisir choisi', 'Évitable', 'Regrettable'];
+  const DEFAULT_FAMILY_MEMBERS = ['Famille', 'Rana', 'Walid', 'Enfant', 'Parent'];
   const AVOIDED_CATS = ['Café', 'Jus', 'Cigarettes', 'Achat impulsif', 'Autres'];
   const STOCK_CATS = ['Alimentation', 'Boissons', 'Nettoyage', 'Papier', 'Divers'];
-  const SPORT_GOALS = [
-    'Course à pied',
-    'Endurance',
-    '5 km',
-    '10 km',
-    'Semi-marathon',
-    'Renforcement musculaire',
-    'Physique athlétique',
-    'Mobilité',
-    'Remise en forme',
-  ];
+  const STOCK_ZONES = ['Toutes', 'Frigo', 'Congélateur', 'Placard', 'Autre'];
+
+  function normalizeMembersList(rawMembers, expenses) {
+    const set = new Set(['Famille']);
+    const src = Array.isArray(rawMembers) && rawMembers.length ? rawMembers : DEFAULT_FAMILY_MEMBERS;
+    src.forEach((m) => {
+      const clean = String(m || '').trim();
+      if (clean) set.add(clean);
+    });
+    if (Array.isArray(expenses)) {
+      expenses.forEach((e) => {
+        const clean = String(e?.person || '').trim();
+        if (clean) set.add(clean);
+      });
+    }
+    return Array.from(set);
+  }
+
+  function getFamilyMembers() {
+    if (!state || !Array.isArray(state.members) || !state.members.length) {
+      return [...DEFAULT_FAMILY_MEMBERS];
+    }
+    return state.members;
+  }
 
   // ---------------- UTILITAIRES ----------------
   const uid = (p = 'id') => `${p}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -46,6 +59,27 @@
     const [y, m] = mk.split('-').map(Number);
     const d = new Date(y, m - 1 + delta, 1);
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  function advanceDueDate(isoDate, frequency) {
+    const monthsMap = { mensuel: 1, trimestriel: 3, semestriel: 6, annuel: 12 };
+    const addMonths = monthsMap[frequency] || 1;
+    const base = isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? new Date(`${isoDate}T12:00:00`) : new Date();
+    const targetDay = base.getDate();
+    base.setDate(1);
+    base.setMonth(base.getMonth() + addMonths);
+    const maxDay = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+    base.setDate(Math.min(targetDay, maxDay));
+    return base.toISOString().slice(0, 10);
+  }
+
+  function normalizeStockZone(raw) {
+    const s = String(raw || '').toLowerCase();
+    if (s.includes('cong')) return 'Congélateur';
+    if (s.includes('frigo') || s.includes('réfrig') || s.includes('frais')) return 'Frigo';
+    if (s.includes('placard') || s.includes('épic') || s.includes('alim') || s.includes('boiss')) return 'Placard';
+    if (s.includes('autre') || s.includes('nettoy') || s.includes('papier') || s.includes('divers') || s.includes('équip')) return 'Autre';
+    return 'Placard';
   }
 
   function formatMonthLabel(mk) {
@@ -72,6 +106,9 @@
   }
 
   function money(n) {
+    if (state?.settings?.privacyMode) {
+      return `•••• ${esc(state.profile.currency)}`;
+    }
     return `${fmt(n)} ${esc(state.profile.currency)}`;
   }
 
@@ -152,8 +189,10 @@
         tagline: 'Ensemble vers une vie équilibrée',
         currency: 'DT',
       },
+      members: [...DEFAULT_FAMILY_MEMBERS],
       settings: {
         oledMode: false,
+        privacyMode: false,
         pinHash: '',
       },
       lastBackupAt: null,
@@ -173,28 +212,28 @@
         { id: 'env-mais', name: 'Maison', icon: 'home', budget: 250, color: '#60a5fa', carryoverByMonth: { [mk]: 0 }, allocatedByMonth: { [mk]: 250, [prevMk]: 250 } },
       ],
       expenses: [
-        { id: 'exp-1', envelopeId: 'env-alim', description: 'Marché & épicerie', amount: 420, dateTime: `${pastDate(6)} 10:30`, monthKey: mk, category: 'Alimentation', note: 'Courses semaine', tag: 'Nécessaire' },
-        { id: 'exp-2', envelopeId: 'env-alim', description: 'Fruits, légumes & lait', amount: 260, dateTime: `${pastDate(2)} 18:15`, monthKey: mk, category: 'Alimentation', note: '', tag: 'Nécessaire' },
-        { id: 'exp-3', envelopeId: 'env-voit', description: 'Carburant', amount: 180, dateTime: `${pastDate(5)} 08:20`, monthKey: mk, category: 'Voiture', note: 'Plein', tag: 'Nécessaire' },
-        { id: 'exp-4', envelopeId: 'env-fam', description: 'Fournitures & sortie', amount: 210, dateTime: `${pastDate(4)} 15:40`, monthKey: mk, category: 'Enfants & Famille', note: '', tag: 'Plaisir choisi' },
-        { id: 'exp-5', envelopeId: 'env-lois', description: 'Café & snacks', amount: 75, dateTime: `${pastDate(3)} 16:00`, monthKey: mk, category: 'Loisirs', note: 'À réduire', tag: 'Évitable' },
-        { id: 'exp-6', envelopeId: 'env-lois', description: 'Achat gadget impulsif', amount: 65, dateTime: `${pastDate(1)} 20:10`, monthKey: mk, category: 'Loisirs', note: 'Non prévu', tag: 'Regrettable' },
-        { id: 'exp-7', envelopeId: 'env-sante', description: 'Pharmacie', amount: 90, dateTime: `${pastDate(7)} 11:00`, monthKey: mk, category: 'Santé', note: '', tag: 'Nécessaire' },
-        { id: 'exp-p1', envelopeId: 'env-alim', description: 'Courses mois précédent', amount: 730, dateTime: `${prevMk}-18 11:00`, monthKey: prevMk, category: 'Alimentation', note: '', tag: 'Nécessaire' },
-        { id: 'exp-p2', envelopeId: 'env-voit', description: 'Carburant mois précédent', amount: 140, dateTime: `${prevMk}-10 09:00`, monthKey: prevMk, category: 'Voiture', note: '', tag: 'Nécessaire' },
-        { id: 'exp-p3', envelopeId: 'env-lois', description: 'Loisirs mois précédent', amount: 185, dateTime: `${prevMk}-21 19:00`, monthKey: prevMk, category: 'Loisirs', note: '', tag: 'Plaisir choisi' },
+        { id: 'exp-1', envelopeId: 'env-alim', description: 'Marché & épicerie', amount: 420, dateTime: `${pastDate(6)} 10:30`, monthKey: mk, category: 'Alimentation', person: 'Walid', note: 'Courses semaine', tag: 'Nécessaire' },
+        { id: 'exp-2', envelopeId: 'env-alim', description: 'Fruits, légumes & lait', amount: 260, dateTime: `${pastDate(2)} 18:15`, monthKey: mk, category: 'Alimentation', person: 'Rana', note: '', tag: 'Nécessaire' },
+        { id: 'exp-3', envelopeId: 'env-voit', description: 'Carburant', amount: 180, dateTime: `${pastDate(5)} 08:20`, monthKey: mk, category: 'Voiture', person: 'Walid', note: 'Plein', tag: 'Nécessaire' },
+        { id: 'exp-4', envelopeId: 'env-fam', description: 'Fournitures & sortie', amount: 210, dateTime: `${pastDate(4)} 15:40`, monthKey: mk, category: 'Enfants & Famille', person: 'Famille', note: '', tag: 'Plaisir choisi' },
+        { id: 'exp-5', envelopeId: 'env-lois', description: 'Café & snacks', amount: 75, dateTime: `${pastDate(3)} 16:00`, monthKey: mk, category: 'Loisirs', person: 'Walid', note: 'À réduire', tag: 'Évitable' },
+        { id: 'exp-6', envelopeId: 'env-lois', description: 'Achat gadget impulsif', amount: 65, dateTime: `${pastDate(1)} 20:10`, monthKey: mk, category: 'Loisirs', person: 'Walid', note: 'Non prévu', tag: 'Regrettable' },
+        { id: 'exp-7', envelopeId: 'env-sante', description: 'Pharmacie', amount: 90, dateTime: `${pastDate(7)} 11:00`, monthKey: mk, category: 'Santé', person: 'Rana', note: '', tag: 'Nécessaire' },
+        { id: 'exp-p1', envelopeId: 'env-alim', description: 'Courses mois précédent', amount: 730, dateTime: `${prevMk}-18 11:00`, monthKey: prevMk, category: 'Alimentation', person: 'Famille', note: '', tag: 'Nécessaire' },
+        { id: 'exp-p2', envelopeId: 'env-voit', description: 'Carburant mois précédent', amount: 140, dateTime: `${prevMk}-10 09:00`, monthKey: prevMk, category: 'Voiture', person: 'Walid', note: '', tag: 'Nécessaire' },
+        { id: 'exp-p3', envelopeId: 'env-lois', description: 'Loisirs mois précédent', amount: 185, dateTime: `${prevMk}-21 19:00`, monthKey: prevMk, category: 'Loisirs', person: 'Rana', note: '', tag: 'Plaisir choisi' },
       ],
       transfers: [],
       stockItems: [
-        { id: 'st-lait', name: 'Lait', qty: 2, unit: 'bouteilles', price: 1.5, category: 'Boissons', purchasedAt: pastDate(3), expiryDate: nextDue(4), minThreshold: 2, isMajorPurchase: false, icon: 'milk', priceHistory: [{ date: pastDate(30), price: 1.4 }, { date: pastDate(3), price: 1.5 }], history: [{ date: pastDate(3), type: 'Entrée', delta: 4, note: 'Courses' }, { date: pastDate(1), type: 'Sortie', delta: -2, note: 'Consommation' }] },
-        { id: 'st-huile', name: 'Huile', qty: 1, unit: 'bouteille', price: 12, category: 'Alimentation', purchasedAt: pastDate(10), expiryDate: nextDue(90), minThreshold: 2, isMajorPurchase: false, icon: 'oil', priceHistory: [{ date: pastDate(45), price: 11 }, { date: pastDate(10), price: 12 }], history: [{ date: pastDate(10), type: 'Entrée', delta: 2, note: 'Achat' }, { date: pastDate(2), type: 'Sortie', delta: -1, note: 'Cuisine' }] },
-        { id: 'st-pain', name: 'Pain', qty: 3, unit: 'pièces', price: 0.4, category: 'Alimentation', purchasedAt: pastDate(1), expiryDate: nextDue(2), minThreshold: 2, isMajorPurchase: false, icon: 'bread', priceHistory: [{ date: pastDate(1), price: 0.4 }], history: [{ date: pastDate(1), type: 'Entrée', delta: 3, note: 'Boulangerie' }] },
-        { id: 'st-eau', name: 'Eau minérale', qty: 8, unit: 'packs', price: 4.5, category: 'Boissons', purchasedAt: pastDate(4), expiryDate: '', minThreshold: 3, isMajorPurchase: false, icon: 'water', priceHistory: [{ date: pastDate(4), price: 4.5 }], history: [] },
-        { id: 'st-cons', name: 'Conserves', qty: 6, unit: 'boîtes', price: 3.2, category: 'Alimentation', purchasedAt: pastDate(12), expiryDate: nextDue(180), minThreshold: 2, isMajorPurchase: false, icon: 'can', priceHistory: [{ date: pastDate(12), price: 3.2 }], history: [] },
-        { id: 'st-nett', name: 'Nettoyage', qty: 4, unit: 'flacons', price: 6.5, category: 'Nettoyage', purchasedAt: pastDate(15), expiryDate: '', minThreshold: 2, isMajorPurchase: false, icon: 'spray', priceHistory: [{ date: pastDate(15), price: 6.5 }], history: [] },
-        { id: 'st-pap', name: 'Papier', qty: 10, unit: 'rouleaux', price: 8, category: 'Papier', purchasedAt: pastDate(14), expiryDate: '', minThreshold: 3, isMajorPurchase: false, icon: 'paper', priceHistory: [{ date: pastDate(14), price: 8 }], history: [] },
-        { id: 'st-div', name: 'Piles & Divers', qty: 7, unit: 'articles', price: 5, category: 'Divers', purchasedAt: pastDate(20), expiryDate: '', minThreshold: 2, isMajorPurchase: false, icon: 'battery', priceHistory: [{ date: pastDate(20), price: 5 }], history: [] },
-        { id: 'st-frigo', name: 'Réfrigérateur', qty: 1, unit: 'appareil', price: 1850, category: 'Équipement', purchasedAt: '2024-05-10', expiryDate: '', minThreshold: 0, isMajorPurchase: true, icon: 'monitor', priceHistory: [{ date: '2024-05-10', price: 1850 }], history: [] },
+        { id: 'st-lait', name: 'Lait', qty: 2, unit: 'bouteilles', zone: 'Frigo', price: 1.5, category: 'Boissons', purchasedAt: pastDate(3), expiryDate: nextDue(4), minThreshold: 2, isMajorPurchase: false, icon: 'milk', priceHistory: [{ date: pastDate(30), price: 1.4 }, { date: pastDate(3), price: 1.5 }], history: [{ date: pastDate(3), type: 'Entrée', delta: 4, note: 'Courses' }, { date: pastDate(1), type: 'Sortie', delta: -2, note: 'Consommation' }] },
+        { id: 'st-huile', name: 'Huile', qty: 1, unit: 'bouteille', zone: 'Placard', price: 12, category: 'Alimentation', purchasedAt: pastDate(10), expiryDate: nextDue(90), minThreshold: 2, isMajorPurchase: false, icon: 'oil', priceHistory: [{ date: pastDate(45), price: 11 }, { date: pastDate(10), price: 12 }], history: [{ date: pastDate(10), type: 'Entrée', delta: 2, note: 'Achat' }, { date: pastDate(2), type: 'Sortie', delta: -1, note: 'Cuisine' }] },
+        { id: 'st-pain', name: 'Pain', qty: 3, unit: 'pièces', zone: 'Placard', price: 0.4, category: 'Alimentation', purchasedAt: pastDate(1), expiryDate: nextDue(2), minThreshold: 2, isMajorPurchase: false, icon: 'bread', priceHistory: [{ date: pastDate(1), price: 0.4 }], history: [{ date: pastDate(1), type: 'Entrée', delta: 3, note: 'Boulangerie' }] },
+        { id: 'st-eau', name: 'Eau minérale', qty: 8, unit: 'packs', zone: 'Placard', price: 4.5, category: 'Boissons', purchasedAt: pastDate(4), expiryDate: '', minThreshold: 3, isMajorPurchase: false, icon: 'water', priceHistory: [{ date: pastDate(4), price: 4.5 }], history: [] },
+        { id: 'st-cons', name: 'Conserves', qty: 6, unit: 'boîtes', zone: 'Placard', price: 3.2, category: 'Alimentation', purchasedAt: pastDate(12), expiryDate: nextDue(180), minThreshold: 2, isMajorPurchase: false, icon: 'can', priceHistory: [{ date: pastDate(12), price: 3.2 }], history: [] },
+        { id: 'st-nett', name: 'Nettoyage', qty: 4, unit: 'flacons', zone: 'Autre', price: 6.5, category: 'Nettoyage', purchasedAt: pastDate(15), expiryDate: '', minThreshold: 2, isMajorPurchase: false, icon: 'spray', priceHistory: [{ date: pastDate(15), price: 6.5 }], history: [] },
+        { id: 'st-pap', name: 'Papier', qty: 10, unit: 'rouleaux', zone: 'Autre', price: 8, category: 'Papier', purchasedAt: pastDate(14), expiryDate: '', minThreshold: 3, isMajorPurchase: false, icon: 'paper', priceHistory: [{ date: pastDate(14), price: 8 }], history: [] },
+        { id: 'st-div', name: 'Piles & Divers', qty: 7, unit: 'articles', zone: 'Autre', price: 5, category: 'Divers', purchasedAt: pastDate(20), expiryDate: '', minThreshold: 2, isMajorPurchase: false, icon: 'battery', priceHistory: [{ date: pastDate(20), price: 5 }], history: [] },
+        { id: 'st-frigo', name: 'Réfrigérateur', qty: 1, unit: 'appareil', zone: 'Autre', price: 1850, category: 'Équipement', purchasedAt: '2024-05-10', expiryDate: '', minThreshold: 0, isMajorPurchase: true, icon: 'monitor', priceHistory: [{ date: '2024-05-10', price: 1850 }], history: [] },
       ],
       shoppingList: [
         { id: 'shop-1', name: 'Huile', qty: 2, price: 12, checked: false, stockId: 'st-huile' },
@@ -232,49 +271,13 @@
       ],
       billsDirectPaidByMonth: {},
       debtPaidByMonth: {},
-      sport: {
-        program: {
-          goal: '5 km',
-          level: 'Intermédiaire',
-          sessionsPerWeek: 3,
-          durationWeeks: 8,
-          minutesPerSession: 35,
-          equipment: 'Chaussures running, tapis',
-          days: ['Lun', 'Mer', 'Ven'],
-          plan: [
-            { day: 'Lun', title: 'Footing endurance', detail: '30 min allure confortable' },
-            { day: 'Mer', title: 'Fractionné doux', detail: '6 × 2 min rapide / 1 min marche' },
-            { day: 'Ven', title: 'Renforcement & mobilité', detail: '3 circuits gainage, squats, pompes' },
-          ],
-        },
-        sessions: [
-          { id: 'sp-1', type: 'course', date: pastDate(6), distanceKm: 4.2, durationMin: 27, pace: '6:26', speedKmh: 9.3, hr: 152, difficulty: 6, notes: 'Bon rythme' },
-          { id: 'sp-2', type: 'course', date: pastDate(3), distanceKm: 4.8, durationMin: 29, pace: '6:02', speedKmh: 9.9, hr: 155, difficulty: 6, notes: 'Progression nette !' },
-          { id: 'sp-3', type: 'renforcement', date: pastDate(1), durationMin: 25, exercises: 'Pompes, Squats, Planche', sets: 3, reps: '12 / 15 / 45s', restSec: 60, difficulty: 5, notes: 'Bonne récupération' },
-        ],
-      },
-      activities: {
-        streakDays: 12,
-        streakTarget: 30,
-        items: [
-          { id: 'act-walk', name: 'Marche / Course', targetMin: 30, freq: 'quotidien', icon: 'run', doneToday: false },
-          { id: 'act-sport', name: 'Sport / Renforcement', targetMin: 20, freq: 'quotidien', icon: 'dumbbell', doneToday: false },
-          { id: 'act-learn', name: 'Apprentissage', targetMin: 30, freq: 'quotidien', icon: 'book-purple', doneToday: false },
-          { id: 'act-read', name: 'Lecture', targetMin: 20, freq: 'quotidien', icon: 'book-blue', doneToday: false },
-          { id: 'act-family', name: 'Temps en Famille', targetMin: 30, freq: 'quotidien', icon: 'family', doneToday: false },
-        ],
-        logs: [
-          { id: 'lg-1', activityId: 'act-read', name: 'Lecture', minutes: 25, date: pastDate(1) },
-          { id: 'lg-2', activityId: 'act-walk', name: 'Marche / Course', minutes: 35, date: pastDate(1) },
-        ],
-      },
+      savingsDirectByMonth: {},
       avoidedExpenses: [
         { id: 'av-1', category: 'Café', amount: 18, date: pastDate(4), note: 'Café fait maison' },
         { id: 'av-2', category: 'Achat impulsif', amount: 45, date: pastDate(1), note: 'Reporté et réfléchi' },
       ],
       goals: [
         { id: 'g-fin', category: 'Financier', title: 'Atteindre 10,000 DT d’épargne', current: 4200, target: 10000, unit: 'DT', done: false, isMain: true },
-        { id: 'g-sp', category: 'Sportif', title: 'Courir 5 km sous les 28 min', current: 4.8, target: 5, unit: 'km', done: false },
         { id: 'g-per', category: 'Personnel', title: 'Lire 1 livre par mois', current: 1, target: 1, unit: 'livre', done: true },
         { id: 'g-fam', category: 'Familial', title: 'Sortie famille chaque week-end', current: 3, target: 4, unit: 'sorties', done: false },
       ],
@@ -284,11 +287,22 @@
   function normalizeState(raw) {
     const def = createDefaultState();
     const merged = Object.assign(def, raw || {});
-    merged.settings = Object.assign({ oledMode: false, pinHash: '' }, raw?.settings || {});
+    merged.profile = Object.assign({ name: 'Walid', tagline: 'Ensemble vers une vie équilibrée', currency: 'DT' }, raw?.profile || {});
+    merged.settings = Object.assign({ oledMode: false, privacyMode: false, pinHash: '' }, raw?.settings || {});
+    merged.savingsDirectByMonth = merged.savingsDirectByMonth || {};
     if (!Array.isArray(merged.shoppingList)) merged.shoppingList = [];
+    if (Array.isArray(merged.expenses)) {
+      merged.expenses = merged.expenses.map((e) => ({
+        ...e,
+        person: e.person || 'Famille',
+      }));
+    }
+    merged.members = normalizeMembersList(raw?.members, merged.expenses);
     if (Array.isArray(merged.stockItems)) {
       merged.stockItems = merged.stockItems.map((it) => ({
         ...it,
+        unit: it.unit || 'unités',
+        zone: it.zone || normalizeStockZone(it.category),
         expiryDate: it.expiryDate || '',
         priceHistory: Array.isArray(it.priceHistory) ? it.priceHistory : (it.price ? [{ date: it.purchasedAt || todayISO(), price: it.price }] : []),
         history: Array.isArray(it.history) ? it.history : [],
@@ -328,19 +342,18 @@
 
   // ---------------- ÉTAT UI ----------------
   let state = loadState();
-  let route = 'accueil'; // accueil | finances | activites | progression | plus
-  let finTab = 'enveloppes'; // enveloppes | revenus | factures | epargne | dettes
+  let route = 'accueil'; // accueil | finances | progression | plus
+  let finTab = 'enveloppes'; // enveloppes | revenus | factures | epargne | dettes | evitees
   let finSearch = '';
   let finTagFilter = 'Toutes';
-  let actTab = 'habitudes'; // habitudes | sport | evitees
+  let finPersonFilter = 'Tous';
   let plusTab = 'stock'; // stock | objectifs | assistant | parametres
   let stockFilter = 'maison'; // maison | equipement | courses
+  let stockZoneFilter = 'Toutes';
   let stockSearch = '';
   let stockOnlyAlerts = false;
   let progPeriod = 'mois'; // mois | semaine | annee
   let activeChartIdx = null;
-  let timerInterval = null;
-  let activeTimer = null;
   let deferredInstallPrompt = null;
   let pinBuffer = '';
   let pinUnlocked = !state.settings?.pinHash;
@@ -422,14 +435,15 @@
     return roundDT(state.avoidedExpenses.reduce((s, a) => s + Number(a.amount || 0), 0));
   }
 
-  // Argent disponible réel = revenus réels du mois + base - allocations du mois - paiements directs factures/dettes
+  // Argent disponible réel = revenus réels du mois + base - allocations du mois - paiements directs factures/dettes/épargne
   // (Les réserves protégées, l'argent à recevoir et les dépenses évitées ne sont JAMAIS inclus ici.)
   function getUnallocatedAvailable(mk = state.activeMonth) {
     const inc = getTotalIncomeMonth(mk);
     const alloc = getTotalAllocatedMonth(mk);
     const billsDirect = roundDT(state.billsDirectPaidByMonth?.[mk] || 0);
     const debtsDirect = roundDT(state.debtPaidByMonth?.[mk] || 0);
-    return roundDT(state.openingCash + inc - alloc - billsDirect - debtsDirect);
+    const savDirect = roundDT(state.savingsDirectByMonth?.[mk] || 0);
+    return roundDT(state.openingCash + inc - alloc - billsDirect - debtsDirect - savDirect);
   }
 
   function getBillMonthlyProvision(bill) {
@@ -459,14 +473,14 @@
   function exportMonthlyCSV() {
     const mk = state.activeMonth;
     const rows = [
-      ['Type', 'Date', 'Description / Source', 'Catégorie / Enveloppe', 'Étiquette', 'Montant (' + state.profile.currency + ')', 'Note'],
+      ['Type', 'Date', 'Description / Source', 'Catégorie / Enveloppe', 'Membre', 'Étiquette', 'Montant (' + state.profile.currency + ')', 'Note'],
     ];
     getMonthIncomes(mk).forEach((i) => {
-      rows.push(['Revenu', i.date, i.source, 'Revenu', '', i.amount, i.note || '']);
+      rows.push(['Revenu', i.date, i.source, 'Revenu', 'Famille', '', i.amount, i.note || '']);
     });
     getMonthExpenses(mk).forEach((e) => {
       const env = state.envelopes.find((x) => x.id === e.envelopeId);
-      rows.push(['Dépense', e.dateTime, e.description, env ? env.name : e.category, e.tag, -Math.abs(e.amount), e.note || '']);
+      rows.push(['Dépense', e.dateTime, e.description, env ? env.name : e.category, e.person || 'Famille', e.tag, -Math.abs(e.amount), e.note || '']);
     });
     const csv = '\uFEFF' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';')).join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
@@ -558,33 +572,7 @@
       });
     }
 
-    // 6. Analyse sportive
-    const runs = state.sport.sessions.filter((s) => s.type === 'course');
-    if (runs.length >= 2) {
-      const prev = runs[runs.length - 2];
-      const last = runs[runs.length - 1];
-      const deltaDist = roundDT(last.distanceKm - prev.distanceKm);
-      insights.push({
-        level: 'ok',
-        title: 'Progression Sport Center',
-        body:
-          deltaDist >= 0
-            ? `Dernière course : ${last.distanceKm} km (+${deltaDist} km vs séance précédente, allure ${last.pace}/km). Souhaites-tu valider une légère progression ?`
-            : `Dernière course : ${last.distanceKm} km. Prends le temps de récupérer si la fatigue se fait sentir.`,
-      });
-    }
-
-    // 7. Activités du jour
-    const pendingActs = state.activities.items.filter((a) => !a.doneToday);
-    if (pendingActs.length > 0) {
-      insights.push({
-        level: 'info',
-        title: 'Suggestion d’activité',
-        body: `Il te reste ${pendingActs.length} activité(s) aujourd'hui. Commence par « ${pendingActs[0].name} » (${pendingActs[0].targetMin} min).`,
-      });
-    }
-
-    // 8. Estimation besoin mois suivant
+    // 6. Estimation besoin mois suivant
     const nextNeed = roundDT(state.envelopes.reduce((s, e) => s + e.budget, 0) + state.bills.reduce((s, b) => s + getBillMonthlyProvision(b), 0));
     insights.push({
       level: 'info',
@@ -602,7 +590,6 @@
   const NAV_ICONS = {
     home: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3.2L3.5 10.2V20a1 1 0 001 1h5.2v-5.8h4.6V21h5.2a1 1 0 001-1v-9.8L12 3.2z"/></svg>',
     wallet: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 7.5A2.5 2.5 0 015.5 5h12A2.5 2.5 0 0120 7.5V9h-4.2a2.8 2.8 0 000 5.6H20v1.9A2.5 2.5 0 0117.5 19h-12A2.5 2.5 0 013 16.5v-9z"/><path d="M20 9.6h-4.2a2.2 2.2 0 100 4.4H20V9.6z" fill="currentColor" stroke="none"/></svg>',
-    runner: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="15.5" cy="4.5" r="2"/><path d="M12.2 7.8l-3.4 2.1c-.4.2-.6.7-.5 1.1l.8 2.8-3.4 2.5a1 1 0 101.2 1.6l3.9-2.8c.4-.3.5-.8.4-1.3l-.5-1.9 1.6-1 1.2 2.5-1.3 4.8a1 1 0 001.9.5l1.6-5.5c.1-.3 0-.6-.1-.8l-1.4-2.8 2.1.8c.4.2.9 0 1.2-.3l1.6-2a1 1 0 10-1.6-1.2l-1.2 1.5-2.6-1c-.5-.2-1-.1-1.5.2z"/></svg>',
     chart: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="13" width="3.8" height="8" rx="1"/><rect x="9.1" y="9" width="3.8" height="12" rx="1"/><rect x="15.2" y="5" width="3.8" height="16" rx="1"/><path d="M4 10l5-3.5 4 2 6.5-5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>',
     more: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="18.5" cy="12" r="2.2"/></svg>',
     cart: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2.2l1.6 9.2a2 2 0 002 1.6h8.4a2 2 0 001.9-1.5L21 7H7.2"/><circle cx="10" cy="19" r="1.7" fill="currentColor"/><circle cx="17" cy="19" r="1.7" fill="currentColor"/></svg>',
@@ -614,6 +601,8 @@
     spark: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.1 5.9L20 11l-5.9 2.1L12 19l-2.1-5.9L4 11l5.9-2.1L12 3z"/></svg>',
     settings: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 11-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 11-4 0v-.09a1.65 1.65 0 00-1-1.51 1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 11-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 110-4h.09a1.65 1.65 0 001.51-1 1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 112.83-2.83l.06.06a1.65 1.65 0 001.82.33h.08a1.65 1.65 0 001-1.51V3a2 2 0 114 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 112.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82v.08a1.65 1.65 0 001.51 1H21a2 2 0 110 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>',
     target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/></svg>',
+    eye: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>',
+    eyeOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>',
   };
 
   function iconSvg(key, size = 32) {
@@ -685,10 +674,11 @@
     const toRec = getTotalExpectedToReceive();
     const urgentBills = state.bills.filter((b) => getBillStatus(b).label !== 'Payée').length;
     const lowStock = getLowStockItems().length;
-    const doneActs = state.activities.items.filter((a) => a.doneToday).length;
-    const lastRun = [...state.sport.sessions].reverse().find((s) => s.type === 'course');
+    const avoidedTotal = getTotalAvoidedPotential();
+    const householdItemsCount = state.stockItems.filter((it) => !it.isMajorPurchase).length;
     const insights = computeAssistantInsights();
     const topInsight = insights[0];
+    const isPrivacy = Boolean(state.settings?.privacyMode);
 
     return `
       <div class="view-panel">
@@ -703,22 +693,27 @@
                 <span class="brand-sub">LIFE OS</span>
               </span>
             </div>
-            <button class="icon-btn" data-action="go-assistant" type="button" aria-label="Alertes et assistant">
-              ${NAV_ICONS.bell}
-              ${lowStock + urgentBills > 0 ? `<span class="notif-badge tabular">${lowStock + urgentBills}</span>` : ''}
-            </button>
+            <div class="header-actions">
+              <button class="icon-btn ${isPrivacy ? 'is-active' : ''}" data-action="toggle-privacy" type="button" aria-label="${isPrivacy ? 'Afficher les montants' : 'Masquer les montants'}" title="${isPrivacy ? 'Afficher les montants' : 'Mode discret'}">
+                ${isPrivacy ? NAV_ICONS.eyeOff : NAV_ICONS.eye}
+              </button>
+              <button class="icon-btn" data-action="go-assistant" type="button" aria-label="Alertes et assistant">
+                ${NAV_ICONS.bell}
+                ${lowStock + urgentBills > 0 ? `<span class="notif-badge tabular">${lowStock + urgentBills}</span>` : ''}
+              </button>
+            </div>
           </div>
-          <div class="home-greeting">
+          <button class="home-greeting" data-action="open-profile-modal" type="button" title="Modifier mon nom ou les membres de la famille">
             <div class="avatar-ring">
               <div class="avatar-inner">
                 <img src="${ANIME_ASSETS.walidAvatar}" alt="Portrait de ${esc(state.profile.name)}" referrerpolicy="no-referrer" />
               </div>
             </div>
             <div>
-              <h1 class="greeting-title">Bonjour ${esc(state.profile.name)} 👋</h1>
+              <h1 class="greeting-title">Bonjour ${esc(state.profile.name)} 👋 <span class="greeting-edit-hint" aria-hidden="true">✎</span></h1>
               <p class="greeting-sub">${esc(state.profile.tagline)}</p>
             </div>
-          </div>
+          </button>
         </section>
 
         ${renderMonthSwitcher()}
@@ -791,15 +786,15 @@
             <div class="mini-stat-val tabular">${urgentBills}</div>
             <div class="mini-stat-sub">${lowStock} alerte(s) stock faible</div>
           </button>
-          <button class="mini-stat-card" data-action="go-act" data-tab="sport" type="button">
-            <div class="mini-stat-label">Résumé sportif</div>
-            <div class="mini-stat-val tabular">${lastRun ? `${lastRun.distanceKm} km` : 'Aucune course'}</div>
-            <div class="mini-stat-sub">${state.sport.sessions.length} séances suivies</div>
+          <button class="mini-stat-card" data-action="go-plus" data-tab="stock" type="button">
+            <div class="mini-stat-label">Stock maison</div>
+            <div class="mini-stat-val tabular">${householdItemsCount}</div>
+            <div class="mini-stat-sub">${lowStock > 0 ? `${lowStock} produit(s) faible(s)` : 'Tous les stocks OK'}</div>
           </button>
-          <button class="mini-stat-card" data-action="go-act" data-tab="habitudes" type="button">
-            <div class="mini-stat-label">Activités du jour</div>
-            <div class="mini-stat-val tabular">${doneActs} / ${state.activities.items.length}</div>
-            <div class="mini-stat-sub">Série : ${state.activities.streakDays} jours</div>
+          <button class="mini-stat-card" data-action="go-fin" data-tab="evitees" type="button">
+            <div class="mini-stat-label">Dépenses évitées</div>
+            <div class="mini-stat-val tabular" style="color:#7dd3fc">${money(avoidedTotal)}</div>
+            <div class="mini-stat-sub">Économies potentielles</div>
           </button>
         </div>
 
@@ -825,6 +820,7 @@
     else if (finTab === 'factures') body = renderFinFactures();
     else if (finTab === 'epargne') body = renderFinEpargne();
     else if (finTab === 'dettes') body = renderFinDettes();
+    else if (finTab === 'evitees') body = renderFinEvitees();
 
     return `
       <div class="view-panel">
@@ -835,7 +831,7 @@
           </div>
           <div class="header-actions">
             <button class="icon-btn" data-action="open-rollover" type="button" title="Fin de mois / Reporter soldes" aria-label="Reporter soldes">⇄</button>
-            <button class="icon-btn" data-action="open-add-envelope" type="button" aria-label="Nouvelle enveloppe">${NAV_ICONS.plus}</button>
+            <button class="icon-btn" data-action="${finTab === 'evitees' ? 'open-add-avoided' : 'open-add-envelope'}" type="button" aria-label="${finTab === 'evitees' ? 'Nouvelle dépense évitée' : 'Nouvelle enveloppe'}">${NAV_ICONS.plus}</button>
           </div>
         </header>
         ${renderMonthSwitcher()}
@@ -845,6 +841,7 @@
           <button class="subtab-btn ${finTab === 'factures' ? 'active' : ''}" data-action="set-fin-tab" data-tab="factures" type="button">Factures</button>
           <button class="subtab-btn ${finTab === 'epargne' ? 'active' : ''}" data-action="set-fin-tab" data-tab="epargne" type="button">Épargne</button>
           <button class="subtab-btn ${finTab === 'dettes' ? 'active' : ''}" data-action="set-fin-tab" data-tab="dettes" type="button">Dettes</button>
+          <button class="subtab-btn ${finTab === 'evitees' ? 'active' : ''}" data-action="set-fin-tab" data-tab="evitees" type="button">Évitées</button>
         </div>
         ${body}
       </div>
@@ -885,25 +882,35 @@
       .join('');
 
     const q = finSearch.trim().toLowerCase();
-    const filteredExps = getMonthExpenses().filter((e) => {
+    const monthExps = getMonthExpenses();
+    const memberSet = new Set(getFamilyMembers());
+    monthExps.forEach((e) => {
+      if (e.person) memberSet.add(e.person);
+    });
+    const memberFilters = ['Tous', ...Array.from(memberSet)];
+
+    const filteredExps = monthExps.filter((e) => {
       if (finTagFilter !== 'Toutes' && e.tag !== finTagFilter) return false;
+      if (finPersonFilter !== 'Tous' && (e.person || 'Famille') !== finPersonFilter) return false;
       if (q) {
         const env = state.envelopes.find((x) => x.id === e.envelopeId);
-        const hay = `${e.description} ${e.note || ''} ${e.category || ''} ${env ? env.name : ''} ${e.tag || ''}`.toLowerCase();
+        const hay = `${e.description} ${e.person || ''} ${e.note || ''} ${e.category || ''} ${env ? env.name : ''} ${e.tag || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
 
+    const isFiltered = Boolean(q || finTagFilter !== 'Toutes' || finPersonFilter !== 'Tous');
     const expRows = filteredExps
-      .slice(0, q || finTagFilter !== 'Toutes' ? 30 : 5)
+      .slice(0, isFiltered ? 40 : 6)
       .map((t) => {
         const env = state.envelopes.find((x) => x.id === t.envelopeId);
+        const personLabel = t.person && t.person !== 'Famille' ? ` · ${t.person}` : '';
         return `
           <button class="list-item" style="width:100%;text-align:left;cursor:pointer" data-action="edit-expense" data-id="${esc(t.id)}" type="button">
             <div style="min-width:0;flex:1">
               <div class="row-title" style="font-size:13px">${esc(t.description)}</div>
-              <div class="muted-line">${esc(env ? env.name : t.category)} · ${esc(t.tag)} · ${esc(t.dateTime)}</div>
+              <div class="muted-line">${esc(env ? env.name : t.category)} · ${esc(t.tag)}${esc(personLabel)} · ${esc(t.dateTime)}</div>
             </div>
             <strong class="tabular" style="color:#ff9bb0;white-space:nowrap">-${money(t.amount)}</strong>
           </button>
@@ -927,11 +934,16 @@
       </div>
       <div class="search-bar-wrap" style="margin-bottom:8px">
         <span style="color:var(--text-muted);display:inline-flex">${NAV_ICONS.search}</span>
-        <input id="fin-search-input" type="search" value="${esc(finSearch)}" placeholder="Rechercher dépense, enveloppe, note..." />
+        <input id="fin-search-input" type="search" value="${esc(finSearch)}" placeholder="Rechercher dépense, membre, note..." />
       </div>
-      <div class="subtabs-scroll" style="margin-bottom:8px">
+      <div class="subtabs-scroll" style="margin-bottom:6px">
         ${['Toutes', ...EXPENSE_TAGS]
           .map((t) => `<button class="subtab-btn ${finTagFilter === t ? 'active' : ''}" data-action="set-fin-tag" data-tag="${esc(t)}" type="button">${esc(t)}</button>`)
+          .join('')}
+      </div>
+      <div class="subtabs-scroll" style="margin-bottom:8px">
+        ${memberFilters
+          .map((m) => `<button class="subtab-btn ${finPersonFilter === m ? 'active' : ''}" data-action="set-fin-person" data-person="${esc(m)}" type="button">${esc(m)}</button>`)
           .join('')}
       </div>
       <div class="stack-list">${expRows || '<div class="empty-state">Aucune dépense correspondante.</div>'}</div>
@@ -1103,184 +1115,7 @@
     `;
   }
 
-  // ---------------- 3. ACTIVITÉS, SPORT CENTER & DÉPENSES ÉVITÉES ----------------
-  function renderActivites() {
-    let body = '';
-    if (actTab === 'habitudes') body = renderActHabitudes();
-    else if (actTab === 'sport') body = renderActSport();
-    else if (actTab === 'evitees') body = renderActEvitees();
-
-    return `
-      <div class="view-panel">
-        <header class="page-header">
-          <div class="page-title-group">
-            <span class="page-title-icon">${NAV_ICONS.runner}</span>
-            <h1 class="page-title">Activités & Sport</h1>
-          </div>
-          <button class="icon-btn" data-action="open-add-activity" type="button" aria-label="Créer une activité">${NAV_ICONS.plus}</button>
-        </header>
-        <div class="segmented" role="tablist">
-          <button class="segmented-btn ${actTab === 'habitudes' ? 'active' : ''}" data-action="set-act-tab" data-tab="habitudes" type="button">Habitudes</button>
-          <button class="segmented-btn ${actTab === 'sport' ? 'active' : ''}" data-action="set-act-tab" data-tab="sport" type="button">Sport Center</button>
-          <button class="segmented-btn ${actTab === 'evitees' ? 'active' : ''}" data-action="set-act-tab" data-tab="evitees" type="button">Évitées</button>
-        </div>
-        ${body}
-      </div>
-    `;
-  }
-
-  function renderActHabitudes() {
-    const streakPct = Math.min(100, Math.round((state.activities.streakDays / Math.max(1, state.activities.streakTarget)) * 100));
-    const listHtml = state.activities.items
-      .map(
-        (a) => `
-          <div class="activity-row">
-            <span class="activity-icon">${iconSvg(a.icon || 'run', 28)}</span>
-            <div class="row-main">
-              <div class="row-title">${esc(a.name)}</div>
-              <div class="muted-line tabular">${a.targetMin} min · ${esc(a.freq)}</div>
-            </div>
-            <button class="btn-green ${a.doneToday ? 'completed' : ''}" data-action="start-activity" data-id="${esc(a.id)}" type="button">
-              ${a.doneToday ? 'Fait ✓' : 'Démarrer ▶'}
-            </button>
-          </div>
-        `
-      )
-      .join('');
-
-    const recentLogs = state.activities.logs.slice(0, 4)
-      .map((l) => `<div class="list-item"><span class="row-title" style="font-size:13px">${esc(l.name)}</span><span class="muted-line tabular">${esc(l.date)} · ${l.minutes} min</span></div>`)
-      .join('');
-
-    return `
-      <section class="activity-hero">
-        <img class="hero-img" src="${ANIME_ASSETS.runnerHero}" alt="Coureur anime dans les montagnes" referrerpolicy="no-referrer" />
-        <div class="activity-hero-scrim"></div>
-        <div class="activity-hero-quote">Sois plus fort chaque jour !</div>
-      </section>
-
-      <div class="stack-list">${listHtml}</div>
-
-      <button class="card challenge-card" data-action="checkin-streak" type="button">
-        <span>${iconSvg('flame', 36)}</span>
-        <div class="row-main">
-          <div class="row-title">Défi ${state.activities.streakTarget} Jours</div>
-          <div class="muted-line tabular" style="margin-bottom:6px">${state.activities.streakDays} / ${state.activities.streakTarget} jours consécutifs</div>
-          <div class="progress-track"><div class="progress-fill" style="width:${streakPct}%"></div></div>
-        </div>
-        <span>${iconSvg('gift', 30)}</span>
-      </button>
-
-      ${recentLogs ? `
-        <div class="section-header"><h2 class="section-title">Historique récent</h2></div>
-        <div class="stack-list">${recentLogs}</div>
-      ` : ''}
-    `;
-  }
-
-  function renderActSport() {
-    const p = state.sport.program;
-    const runs = state.sport.sessions.filter((s) => s.type === 'course');
-    const totalKm = roundDT(runs.reduce((s, r) => s + Number(r.distanceKm || 0), 0));
-    const totalMin = state.sport.sessions.reduce((s, x) => s + Number(x.durationMin || 0), 0);
-
-    const planHtml = (p.plan || [])
-      .map((pl) => `<div class="list-item"><div><div class="row-title" style="font-size:13px">${esc(pl.day)} · ${esc(pl.title)}</div><div class="muted-line">${esc(pl.detail)}</div></div></div>`)
-      .join('');
-
-    const sessHtml = [...state.sport.sessions]
-      .reverse()
-      .slice(0, 6)
-      .map((s) =>
-        s.type === 'course'
-          ? `<div class="row-card"><div class="row-main"><div class="row-title">Course · ${s.distanceKm} km</div><div class="row-sub tabular">${esc(s.date)} · ${s.durationMin} min · Allure ${esc(s.pace)}/km (${s.speedKmh} km/h)${s.hr ? ` · ${s.hr} bpm` : ''}</div><div class="muted-line">Difficulté ${s.difficulty}/10${s.notes ? ` · ${esc(s.notes)}` : ''}</div></div></div>`
-          : `<div class="row-card"><div class="row-main"><div class="row-title">Renforcement · ${esc(s.exercises || 'Séance')}</div><div class="row-sub tabular">${esc(s.date)} · ${s.durationMin} min · ${s.sets || 3} séries × ${esc(s.reps || '12')} (repos ${s.restSec || 60}s)</div><div class="muted-line">Difficulté ${s.difficulty}/10${s.notes ? ` · ${esc(s.notes)}` : ''}</div></div></div>`
-      )
-      .join('');
-
-    let analysisText = 'Enregistre au moins 2 courses pour obtenir une analyse comparative.';
-    if (runs.length >= 2) {
-      const last = runs[runs.length - 1];
-      const prev = runs[runs.length - 2];
-      const diff = roundDT(last.distanceKm - prev.distanceKm);
-      analysisText =
-        diff > 0
-          ? `Progression de +${diff} km (${prev.distanceKm} → ${last.distanceKm} km, allure ${last.pace}/km). Difficulté ${last.difficulty}/10 : tu peux conserver ce rythme ou valider une hausse progressive.`
-          : `Distance : ${last.distanceKm} km vs ${prev.distanceKm} km. Difficulté ressentie : ${last.difficulty}/10. Aucun ajustement n'est appliqué sans ta validation.`;
-    }
-
-    const bestRun = runs.reduce((best, r) => (!best || r.distanceKm > best.distanceKm ? r : best), null);
-    const fastestRun = runs.reduce((best, r) => {
-      const pace = r.durationMin / Math.max(0.1, r.distanceKm);
-      const bestPace = best ? best.durationMin / Math.max(0.1, best.distanceKm) : Infinity;
-      return pace < bestPace ? r : best;
-    }, null);
-
-    return `
-      <div class="mini-grid-2">
-        <div class="mini-stat-card">
-          <div class="mini-stat-label">Distance cumulée</div>
-          <div class="mini-stat-val tabular">${totalKm} km</div>
-          <div class="mini-stat-sub">${runs.length} courses</div>
-        </div>
-        <div class="mini-stat-card">
-          <div class="mini-stat-label">Temps sportif</div>
-          <div class="mini-stat-val tabular">${formatMinutes(totalMin)}</div>
-          <div class="mini-stat-sub">${state.sport.sessions.length} séances</div>
-        </div>
-      </div>
-
-      <div class="card card-pad" style="margin-bottom:10px">
-        <div class="row-title" style="margin-bottom:6px">Records personnels (PRs)</div>
-        <div class="mini-grid-2" style="margin-bottom:0">
-          <div class="mini-stat-card" style="padding:8px 10px">
-            <div class="mini-stat-label">Plus longue course</div>
-            <div class="mini-stat-val tabular" style="font-size:16px;color:#ffe58f">${bestRun ? `${bestRun.distanceKm} km` : '—'}</div>
-          </div>
-          <div class="mini-stat-card" style="padding:8px 10px">
-            <div class="mini-stat-label">Meilleure allure</div>
-            <div class="mini-stat-val tabular" style="font-size:16px;color:#5ef0ad">${fastestRun ? `${fastestRun.pace}/km` : '—'}</div>
-          </div>
-        </div>
-      </div>
-
-      <div class="card card-pad" style="margin-bottom:10px">
-        <div class="row-title" style="margin-bottom:6px">Chrono de repos rapide</div>
-        <div class="quick-amounts">
-          ${[30, 60, 90, 120]
-            .map((sec) => `<button class="quick-amt-btn" data-action="start-rest-timer" data-sec="${sec}" type="button">${sec}s</button>`)
-            .join('')}
-        </div>
-      </div>
-
-      <div class="card card-pad" style="margin-bottom:10px">
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
-          <div>
-            <div class="row-title">Programme : ${esc(p.goal)}</div>
-            <div class="muted-line">${esc(p.level)} · ${p.sessionsPerWeek}×/sem · ${p.durationWeeks} sem · ${p.minutesPerSession} min</div>
-          </div>
-          <button class="link-btn" data-action="open-sport-program" type="button">Modifier</button>
-        </div>
-        <div class="muted-line" style="margin-bottom:8px">Jours : ${esc((p.days || []).join(', '))} · Matériel : ${esc(p.equipment || 'Aucun')}</div>
-        <div class="stack-list" style="margin-bottom:0">${planHtml}</div>
-      </div>
-
-      <div class="insight-card info" style="margin-bottom:10px">
-        <div class="insight-head">Analyse intelligente (validation requise)</div>
-        <div class="insight-body">${esc(analysisText)}</div>
-      </div>
-
-      <div class="btn-row" style="margin-bottom:12px">
-        <button class="btn-gold" data-action="open-log-run" type="button">+ Course</button>
-        <button class="btn-ghost" data-action="open-log-strength" type="button">+ Renforcement</button>
-      </div>
-
-      <div class="section-header" style="margin-top:4px"><h2 class="section-title">Séances enregistrées</h2></div>
-      <div class="stack-list">${sessHtml || '<div class="empty-state">Aucune séance enregistrée.</div>'}</div>
-    `;
-  }
-
-  function renderActEvitees() {
+  function renderFinEvitees() {
     const pot = getTotalAvoidedPotential();
     const list = state.avoidedExpenses
       .map(
@@ -1355,6 +1190,77 @@
     `;
   }
 
+  function getGoalEffectiveCurrent(g) {
+    if (g.linkedSavingId) {
+      const sp = state.savingsSpaces.find((x) => x.id === g.linkedSavingId);
+      if (sp) return roundDT(sp.balance);
+    }
+    return Number(g.current || 0);
+  }
+
+  function getProgressionChartData(period) {
+    if (period === 'semaine') {
+      const labels = [];
+      const values = [];
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date();
+        d.setDate(d.getDate() - i);
+        const iso = d.toISOString().slice(0, 10);
+        labels.push(d.toLocaleDateString('fr-FR', { weekday: 'short' }).slice(0, 3));
+        const daySum = roundDT(
+          state.expenses
+            .filter((e) => (e.dateTime || '').slice(0, 10) === iso)
+            .reduce((s, e) => s + Number(e.amount || 0), 0)
+        );
+        values.push(daySum);
+      }
+      return { title: 'Dépenses réelles (7 derniers jours)', labels, values };
+    }
+
+    if (period === 'annee') {
+      const curY = Number(state.activeMonth.slice(0, 4));
+      const yearsSet = new Set([curY - 2, curY - 1, curY]);
+      state.expenses.forEach((e) => {
+        const y = Number((e.monthKey || e.dateTime || '').slice(0, 4));
+        if (y >= 2000 && y <= curY + 1) yearsSet.add(y);
+      });
+      const years = Array.from(yearsSet).sort((a, b) => a - b).slice(-5);
+      const labels = years.map(String);
+      const values = years.map((y) =>
+        roundDT(
+          state.expenses
+            .filter((e) => Number((e.monthKey || e.dateTime || '').slice(0, 4)) === y)
+            .reduce((s, e) => s + Number(e.amount || 0), 0)
+        )
+      );
+      return { title: 'Dépenses réelles par année', labels, values };
+    }
+
+    // Mois : 6 derniers mois d'épargne réelle reconstituée depuis l'historique des espaces d'épargne
+    const currentSavTotal = getTotalSavingsReal();
+    const realSpaces = state.savingsSpaces.filter((sp) => sp.type !== 'protected');
+    const months = [];
+    for (let delta = -5; delta <= 0; delta++) {
+      months.push(shiftMonth(state.activeMonth, delta));
+    }
+    const labels = months.map((m) => {
+      const [y, mo] = m.split('-').map(Number);
+      return new Date(y, mo - 1, 1).toLocaleDateString('fr-FR', { month: 'short' }).replace('.', '');
+    });
+    const values = months.map((m) => {
+      const futureDeltas = realSpaces.reduce(
+        (sum, sp) =>
+          sum +
+          (sp.history || [])
+            .filter((h) => (h.date || '').slice(0, 7) > m)
+            .reduce((hs, h) => hs + Number(h.delta || 0), 0),
+        0
+      );
+      return Math.max(0, roundDT(currentSavTotal - futureDeltas));
+    });
+    return { title: 'Évolution réelle de l’épargne (6 mois)', labels, values };
+  }
+
   function renderProgression() {
     const savReal = getTotalSavingsReal();
     const envTotalBudget = state.envelopes.reduce((s, e) => s + getEnvelopeStats(e).available, 0);
@@ -1363,15 +1269,11 @@
     const monthExps = getMonthExpenses();
     const avoidExp = roundDT(monthExps.filter((e) => e.tag === 'Évitable' || e.tag === 'Regrettable').reduce((s, e) => s + e.amount, 0));
     const debtPaid = roundDT(state.debtsToPay.reduce((s, d) => s + (d.payments || []).reduce((ps, p) => ps + p.amount, 0), 0));
-    const doneGoals = state.goals.filter((g) => g.done).length;
+    const doneGoals = state.goals.filter((g) => g.done || getGoalEffectiveCurrent(g) >= g.target).length;
 
-    const labels = progPeriod === 'semaine' ? ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'] : progPeriod === 'annee' ? ['2022', '2023', '2024', '2025', '2026'] : ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin'];
-    const base = Math.max(400, savReal);
-    const values = progPeriod === 'semaine'
-      ? [Math.round(base * 0.14), Math.round(base * 0.16), Math.round(base * 0.17), Math.round(base * 0.2), Math.round(base * 0.22), Math.round(base * 0.25)]
-      : progPeriod === 'annee'
-        ? [1200, 1950, 2600, 3100, Math.round(base)]
-        : [Math.round(base * 0.45), Math.round(base * 0.56), Math.round(base * 0.68), Math.round(base * 0.78), Math.round(base * 0.89), Math.round(base)];
+    const chart = getProgressionChartData(progPeriod);
+    const labels = chart.labels;
+    const values = chart.values;
     const readout = activeChartIdx !== null && values[activeChartIdx] !== undefined ? `${labels[activeChartIdx]} · ${money(values[activeChartIdx])}` : `${labels[labels.length - 1]} · ${money(values[values.length - 1])}`;
 
     const byTag = EXPENSE_TAGS.map((tag) => {
@@ -1380,27 +1282,65 @@
       return `<div class="list-item"><span class="row-title" style="font-size:13px">${tag}</span><span class="muted-line tabular"><strong style="color:#fff">${money(sum)}</strong> (${pct}%)</span></div>`;
     }).join('');
 
-    // Heatmap 28 derniers jours (habitudes + séances sport)
+    const byEnvelope = state.envelopes
+      .map((env) => {
+        const st = getEnvelopeStats(env);
+        return { name: env.name, spent: st.spent, pct: totalExp > 0 ? Math.round((st.spent / totalExp) * 100) : 0, color: env.color };
+      })
+      .filter((x) => x.spent > 0)
+      .sort((a, b) => b.spent - a.spent)
+      .map(
+        (x) => `
+          <div class="list-item" style="display:block">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+              <span class="row-title" style="font-size:13px">${esc(x.name)}</span>
+              <span class="muted-line tabular"><strong style="color:#fff">${money(x.spent)}</strong> (${x.pct}%)</span>
+            </div>
+            <div class="progress-track"><div class="progress-fill" style="width:${x.pct}%;background:${esc(x.color)}"></div></div>
+          </div>
+        `
+      )
+      .join('');
+
+    const memberTotals = new Map();
+    monthExps.forEach((e) => {
+      const m = e.person || 'Famille';
+      memberTotals.set(m, roundDT((memberTotals.get(m) || 0) + Number(e.amount || 0)));
+    });
+    const byMember = Array.from(memberTotals.entries())
+      .sort((a, b) => b[1] - a[1])
+      .map(([m, sum]) => {
+        const pct = totalExp > 0 ? Math.round((sum / totalExp) * 100) : 0;
+        return `<div class="list-item"><span class="row-title" style="font-size:13px">${esc(m)}</span><span class="muted-line tabular"><strong style="color:#fff">${money(sum)}</strong> (${pct}%)</span></div>`;
+      })
+      .join('');
+
+    // Heatmap 28 derniers jours (épargne versée + dépenses évitées)
     const heatCells = [];
     for (let offset = 27; offset >= 0; offset--) {
       const d = new Date();
       d.setDate(d.getDate() - offset);
       const iso = d.toISOString().slice(0, 10);
-      const count =
-        state.activities.logs.filter((l) => l.date === iso).length +
-        state.sport.sessions.filter((s) => s.date === iso).length;
+      const savCount = state.savingsSpaces.reduce(
+        (sum, sp) => sum + (sp.history || []).filter((h) => h.date === iso && Number(h.delta) > 0).length,
+        0
+      );
+      const count = savCount + state.avoidedExpenses.filter((a) => a.date === iso).length;
       const lvl = count >= 3 ? 'lvl-3' : count === 2 ? 'lvl-2' : count === 1 ? 'lvl-1' : '';
       heatCells.push(`<div class="hm-cell ${lvl}" title="${iso} : ${count} action(s)">${d.getDate()}</div>`);
     }
 
     // Badges débloqués dynamiquement
     const overEnvs = state.envelopes.filter((e) => getEnvelopeStats(e).isOver).length;
-    const maxRunKm = state.sport.sessions.filter((s) => s.type === 'course').reduce((m, r) => Math.max(m, Number(r.distanceKm || 0)), 0);
+    const unpaidUrgentBills = state.bills.filter((b) => {
+      const lbl = getBillStatus(b).label;
+      return lbl === 'En retard' || lbl === 'À payer';
+    }).length;
     const badges = [
       { emoji: '💰', name: 'Épargnant', unlocked: savReal >= 1000 },
-      { emoji: '🔥', name: 'Série 7j', unlocked: state.activities.streakDays >= 7 },
-      { emoji: '🏃', name: 'Course 5K', unlocked: maxRunKm >= 4.5 },
       { emoji: '🛡️', name: 'Budget Zen', unlocked: overEnvs === 0 },
+      { emoji: '🧾', name: 'Factures OK', unlocked: unpaidUrgentBills === 0 },
+      { emoji: '✨', name: 'Économe', unlocked: getTotalAvoidedPotential() >= 50 || avoidExp === 0 },
       { emoji: '🎯', name: 'Finisher', unlocked: doneGoals >= 1 },
       { emoji: '🛒', name: 'Stock Maîtrisé', unlocked: getLowStockItems().length <= 1 },
     ];
@@ -1425,7 +1365,7 @@
           <img class="chart-bg-img" src="${ANIME_ASSETS.progressionTorii}" alt="Porte Torii au crépuscule" referrerpolicy="no-referrer" />
           <div class="chart-bg-scrim"></div>
           <div class="chart-card-head">
-            <span class="chart-card-title">Évolution de l’épargne réelle</span>
+            <span class="chart-card-title">${esc(chart.title)}</span>
             <span class="chart-tooltip-readout tabular">${esc(readout)}</span>
           </div>
           <div class="chart-svg-wrap">${renderProgressionChart(labels, values)}</div>
@@ -1453,7 +1393,7 @@
 
         <div class="card card-pad" style="margin-bottom:12px">
           <div class="row-title">Régularité — 28 derniers jours</div>
-          <div class="muted-line">Activités quotidiennes et séances sportives validées</div>
+          <div class="muted-line">Versements d’épargne et dépenses évitées enregistrés</div>
           <div class="heatmap-grid">${heatCells.join('')}</div>
         </div>
 
@@ -1466,9 +1406,15 @@
           <div class="mini-stat-card">
             <div class="mini-stat-label">Alertes stock faible</div>
             <div class="mini-stat-val tabular">${getLowStockItems().length}</div>
-            <div class="mini-stat-sub">${state.activities.logs.length} sessions terminées</div>
+            <div class="mini-stat-sub">${money(getTotalAvoidedPotential())} évités</div>
           </div>
         </div>
+
+        <div class="section-header"><h2 class="section-title">Répartition par enveloppe</h2></div>
+        <div class="stack-list">${byEnvelope || '<div class="empty-state">Aucune dépense ce mois-ci.</div>'}</div>
+
+        <div class="section-header"><h2 class="section-title">Répartition par membre</h2></div>
+        <div class="stack-list">${byMember || '<div class="empty-state">Aucune dépense ce mois-ci.</div>'}</div>
 
         <div class="section-header"><h2 class="section-title">Répartition par étiquette</h2></div>
         <div class="stack-list">${byTag}</div>
@@ -1511,8 +1457,9 @@
     const list = state.stockItems.filter((it) => {
       if (stockFilter === 'maison' && it.isMajorPurchase) return false;
       if (stockFilter === 'equipement' && !it.isMajorPurchase) return false;
+      if (stockFilter === 'maison' && stockZoneFilter !== 'Toutes' && (it.zone || 'Placard') !== stockZoneFilter) return false;
       if (stockOnlyAlerts && it.qty > it.minThreshold && !(it.expiryDate && daysBetween(it.expiryDate) <= 7)) return false;
-      if (q && !it.name.toLowerCase().includes(q) && !it.category.toLowerCase().includes(q)) return false;
+      if (q && !it.name.toLowerCase().includes(q) && !it.category.toLowerCase().includes(q) && !(it.zone || '').toLowerCase().includes(q)) return false;
       return true;
     });
 
@@ -1558,15 +1505,18 @@
       ${stockFilter === 'courses' ? coursesBody : `
         <div class="search-bar-wrap">
           <span style="color:var(--text-muted);display:inline-flex">${NAV_ICONS.search}</span>
-          <input id="stock-search-input" type="search" value="${esc(stockSearch)}" placeholder="Rechercher produit ou catégorie..." />
+          <input id="stock-search-input" type="search" value="${esc(stockSearch)}" placeholder="Rechercher produit, zone ou catégorie..." />
         </div>
         ${stockFilter === 'maison' ? `
+          <div class="subtabs-scroll" style="margin-bottom:8px">
+            ${STOCK_ZONES.map((z) => `<button class="subtab-btn ${stockZoneFilter === z ? 'active' : ''}" data-action="set-stock-zone" data-zone="${esc(z)}" type="button">${esc(z)}</button>`).join('')}
+          </div>
           <button class="row-card ${low.length || expSoon.length ? 'warn' : ''}" style="margin-bottom:10px" data-action="toggle-stock-alerts" type="button">
             <div class="row-main">
               <div class="row-title">Alertes : ${low.length} faible(s) · ${expSoon.length} expiration</div>
               <div class="row-sub">
                 ${expSoon.length ? `Expire bientôt : ${expSoon.map((i) => i.name).join(', ')}. ` : ''}
-                ${low.length ? `Bas : ${low.map((i) => `${i.name} (${i.qty})`).join(', ')}` : !expSoon.length ? 'Tous les produits sont à niveau.' : ''}
+                ${low.length ? `Bas : ${low.map((i) => `${i.name} (${i.qty} ${i.unit || 'u'})`).join(', ')}` : !expSoon.length ? 'Tous les produits sont à niveau.' : ''}
               </div>
             </div>
             <span class="link-btn">${stockOnlyAlerts ? 'Tout voir' : 'Filtrer'}</span>
@@ -1578,11 +1528,13 @@
                 .map((it) => {
                   const expDays = !it.isMajorPurchase && it.expiryDate ? daysBetween(it.expiryDate) : null;
                   const expLabel = expDays !== null && expDays < 0 ? 'Expiré !' : expDays !== null && expDays <= 7 ? `J-${expDays}` : '';
+                  const unitLabel = it.unit && it.unit !== 'unités' ? it.unit : '';
                   return `
                     <button class="stock-card ${!it.isMajorPurchase && (it.qty <= it.minThreshold || (expDays !== null && expDays <= 7)) ? 'low-stock' : ''}" data-action="open-stock-item" data-id="${esc(it.id)}" type="button">
-                      ${iconSvg(it.icon || 'can', 34)}
+                      ${iconSvg(it.icon || 'can', 32)}
                       <span class="stock-card-name">${esc(it.name)}</span>
-                      <span class="stock-card-qty tabular">${it.qty}</span>
+                      <span class="stock-card-qty tabular">${it.qty}${unitLabel ? ` <span style="font-size:10px;font-weight:600;color:#cbd5e1">${esc(unitLabel)}</span>` : ''}</span>
+                      ${it.zone && !it.isMajorPurchase ? `<span class="stock-zone-tag">${esc(it.zone)}</span>` : ''}
                       <span class="stock-card-meta tabular">${money(it.price)}${expLabel ? ` · <span style="color:#ff8aa0">${expLabel}</span>` : ''}</span>
                     </button>
                   `;
@@ -1597,36 +1549,40 @@
 
   function renderPlusObjectifs() {
     const main = state.goals.find((g) => g.isMain) || state.goals[0];
-    const mainPct = main ? Math.min(100, Math.round((main.current / Math.max(1, main.target)) * 100)) : 0;
+    const mainCur = main ? getGoalEffectiveCurrent(main) : 0;
+    const mainPct = main ? Math.min(100, Math.round((mainCur / Math.max(1, main.target)) * 100)) : 0;
     const list = state.goals
       .filter((g) => g !== main)
       .map((g) => {
-        const pct = Math.min(100, Math.round((g.current / Math.max(1, g.target)) * 100));
+        const cur = getGoalEffectiveCurrent(g);
+        const pct = Math.min(100, Math.round((cur / Math.max(1, g.target)) * 100));
+        const isDone = Boolean(g.done || cur >= g.target);
+        const linkedSp = g.linkedSavingId ? state.savingsSpaces.find((s) => s.id === g.linkedSavingId) : null;
         return `
-          <button class="row-card" data-action="toggle-goal" data-id="${esc(g.id)}" type="button">
+          <div class="row-card" style="cursor:pointer" data-action="open-goal" data-id="${esc(g.id)}">
             <div class="row-main">
-              <div class="row-title">${esc(g.title)}</div>
-              <div class="row-sub">${esc(g.category)} · ${g.current}/${g.target} ${esc(g.unit)} (${pct}%)</div>
+              <div class="row-title">${esc(g.title)} ✎</div>
+              <div class="row-sub">${esc(g.category)} · ${fmt(cur)}/${fmt(g.target)} ${esc(g.unit)} (${pct}%)${linkedSp ? ` · Lié : ${esc(linkedSp.name)}` : ''}</div>
             </div>
-            <span class="check-circle ${g.done ? '' : 'empty'}">${NAV_ICONS.check}</span>
-          </button>
+            <button class="check-circle ${isDone ? '' : 'empty'}" data-action="toggle-goal" data-id="${esc(g.id)}" type="button" aria-label="Marquer terminé">${NAV_ICONS.check}</button>
+          </div>
         `;
       })
       .join('');
 
     return `
       ${main ? `
-        <section class="card goal-hero-card">
+        <button class="card goal-hero-card clickable" data-action="open-goal" data-id="${esc(main.id)}" type="button">
           <div class="goal-mountain-art">
             <img src="${ANIME_ASSETS.mountainGoal}" alt="Sommet enneigé anime" referrerpolicy="no-referrer" />
           </div>
           <div>
-            <div class="goal-kicker">Objectif Principal · ${esc(main.category)}</div>
+            <div class="goal-kicker">Objectif Principal · ${esc(main.category)} ✎</div>
             <h2 class="goal-main-title">${esc(main.title)}</h2>
             <div class="progress-track"><div class="progress-fill" style="width:${mainPct}%"></div></div>
-            <div class="muted-line tabular" style="margin-top:5px"><strong style="color:#fff">${fmt(main.current)}</strong> / ${fmt(main.target)} ${esc(main.unit)} (${mainPct}%)</div>
+            <div class="muted-line tabular" style="margin-top:5px"><strong style="color:#fff">${fmt(mainCur)}</strong> / ${fmt(main.target)} ${esc(main.unit)} (${mainPct}%)</div>
           </div>
-        </section>
+        </button>
       ` : ''}
       <div class="stack-list">${list}</div>
       <button class="btn-gold" data-action="open-add-goal" type="button">+ Ajouter un objectif</button>
@@ -1671,21 +1627,52 @@
       ` : ''}
 
       <div class="card card-pad" style="margin-bottom:11px">
+        <div class="row-title" style="margin-bottom:8px">Profil & Paramètres généraux</div>
         <form class="form-stack" id="form-settings">
           <div class="field">
-            <label for="set-name">Prénom</label>
+            <label for="set-name">Votre prénom (affiché sur l’accueil)</label>
             <input id="set-name" type="text" value="${esc(state.profile.name)}" required />
           </div>
           <div class="field">
-            <label for="set-currency">Devise</label>
-            <input id="set-currency" type="text" maxlength="6" value="${esc(state.profile.currency)}" required />
+            <label for="set-tagline">Phrase d’accueil</label>
+            <input id="set-tagline" type="text" value="${esc(state.profile.tagline || '')}" placeholder="Ensemble vers une vie équilibrée" />
           </div>
-          <div class="field">
-            <label for="set-cash">Solde de départ (base de calcul)</label>
-            <input id="set-cash" type="number" step="0.01" value="${state.openingCash}" required />
+          <div class="form-row">
+            <div class="field">
+              <label for="set-currency">Devise</label>
+              <input id="set-currency" type="text" maxlength="6" value="${esc(state.profile.currency)}" required />
+            </div>
+            <div class="field">
+              <label for="set-cash">Solde de départ</label>
+              <input id="set-cash" type="number" step="0.01" value="${state.openingCash}" required />
+            </div>
           </div>
           <button class="btn-gold" type="submit">Enregistrer les paramètres</button>
         </form>
+      </div>
+
+      <div class="card card-pad" style="margin-bottom:11px">
+        <div class="section-head" style="margin-bottom:6px">
+          <h3 class="section-title" style="margin:0;font-size:14.5px">Membres de la famille</h3>
+          <button class="chip-btn" data-action="add-member" type="button">+ Ajouter un nom</button>
+        </div>
+        <div class="muted-line" style="margin-bottom:10px">Utilisés pour attribuer et filtrer les dépenses par personne.</div>
+        <div class="list-stack">
+          ${getFamilyMembers()
+            .map((m) => `
+              <div class="list-item" style="justify-content:space-between;gap:8px">
+                <div style="min-width:0;flex:1">
+                  <div class="row-title" style="font-size:13.5px">${esc(m)}</div>
+                  ${m === 'Famille' ? '<div class="muted-line">Membre commun par défaut</div>' : ''}
+                </div>
+                <div style="display:flex;gap:6px;flex-shrink:0">
+                  ${m !== 'Famille' ? `<button class="chip-btn" data-action="rename-member" data-name="${esc(m)}" type="button">Renommer</button>` : ''}
+                  ${m !== 'Famille' ? `<button class="btn-danger" style="padding:5px 9px;font-size:11.5px" data-action="del-member" data-name="${esc(m)}" type="button">Suppr.</button>` : ''}
+                </div>
+              </div>
+            `)
+            .join('')}
+        </div>
       </div>
 
       <div class="card card-pad" style="margin-bottom:11px">
@@ -1721,8 +1708,7 @@
   function updateAmbientBg() {
     const img = document.getElementById('ambient-bg-img');
     if (!img) return;
-    if (route === 'activites') img.src = ANIME_ASSETS.runnerHero;
-    else if (route === 'progression') img.src = ANIME_ASSETS.progressionTorii;
+    if (route === 'progression') img.src = ANIME_ASSETS.progressionTorii;
     else if (route === 'plus' && plusTab === 'objectifs') img.src = ANIME_ASSETS.mountainGoal;
     else img.src = ANIME_ASSETS.homeHouse;
   }
@@ -1735,11 +1721,9 @@
         ? renderAccueil()
         : route === 'finances'
           ? renderFinances()
-          : route === 'activites'
-            ? renderActivites()
-            : route === 'progression'
-              ? renderProgression()
-              : renderPlus();
+          : route === 'progression'
+            ? renderProgression()
+            : renderPlus();
 
     document.body.classList.toggle('oled-mode', Boolean(state.settings?.oledMode));
     document.querySelectorAll('.bottom-nav-btn').forEach((b) => b.classList.toggle('active', b.getAttribute('data-nav') === route));
@@ -1784,6 +1768,8 @@
       setForm.onsubmit = (e) => {
         e.preventDefault();
         state.profile.name = document.getElementById('set-name').value.trim() || 'Walid';
+        const tagEl = document.getElementById('set-tagline');
+        if (tagEl) state.profile.tagline = tagEl.value.trim() || 'Ensemble vers une vie équilibrée';
         state.profile.currency = document.getElementById('set-currency').value.trim() || 'DT';
         state.openingCash = roundDT(document.getElementById('set-cash').value);
         saveState();
@@ -1895,9 +1881,6 @@
       l31.log
         .filter((x) => x.type === 'dépense')
         .forEach((x) => {
-          const noteParts = [];
-          if (x.person) noteParts.push(x.person);
-          if (x.note) noteParts.push(x.note);
           const d = x.date || exportDate;
           const time = x.time || '12:00';
           const rawEnv = x.env ? String(x.env) : null;
@@ -1909,15 +1892,13 @@
             dateTime: `${d} ${time}`,
             monthKey: d.slice(0, 7) || mk,
             category: String(x.cat || 'Autre').trim(),
-            note: noteParts.join(' · '),
+            person: x.person ? String(x.person).trim() : 'Famille',
+            note: x.note ? String(x.note).trim() : '',
             tag: guessTag(x.label || '', x.cat || ''),
           });
         });
     } else if (d21?.expenses?.length) {
       d21.expenses.forEach((x) => {
-        const noteParts = [];
-        if (x.person) noteParts.push(x.person);
-        if (x.note) noteParts.push(x.note);
         const d = x.date || exportDate;
         const rawEnv = x.envelope ? String(x.envelope) : null;
         pushExp({
@@ -1928,7 +1909,8 @@
           dateTime: `${d} 12:00`,
           monthKey: d.slice(0, 7) || mk,
           category: String(x.cat || 'Autre').trim(),
-          note: noteParts.join(' · '),
+          person: x.person ? String(x.person).trim() : 'Famille',
+          note: x.note ? String(x.note).trim() : '',
           tag: guessTag(x.name || '', x.cat || ''),
         });
       });
@@ -1995,6 +1977,7 @@
         name: String(s.name).trim(),
         qty: Number(s.qty || 0),
         unit: String(s.unit || 'unités').trim() || 'unités',
+        zone: normalizeStockZone(s.zone || s.cat),
         price: roundDT(Number(s.price || 0)),
         category: String(s.cat || s.zone || 'Alimentation').trim(),
         purchasedAt: exportDate,
@@ -2085,7 +2068,8 @@
         tagline: 'Ensemble vers une vie équilibrée',
         currency: 'DT',
       },
-      settings: { oledMode: false, pinHash: '' },
+      members: normalizeMembersList(DEFAULT_FAMILY_MEMBERS, expenses),
+      settings: { oledMode: false, privacyMode: false, pinHash: '' },
       lastBackupAt: raw.import21?.exportedAt || new Date().toISOString(),
       activeMonth: mk,
       openingCash: roundDT(targetFree + totalAllocated),
@@ -2101,16 +2085,7 @@
       bills,
       billsDirectPaidByMonth: {},
       debtPaidByMonth: {},
-      sport: {
-        program: { goal: '5 km', level: 'Débutant', sessionsPerWeek: 3, durationWeeks: 8, minutesPerSession: 30, equipment: '', days: ['Lun', 'Mer', 'Ven'], plan: [] },
-        sessions: [],
-      },
-      activities: {
-        streakDays: 0,
-        streakTarget: 30,
-        items: createDefaultState().activities.items.map((a) => ({ ...a, doneToday: false })),
-        logs: [],
-      },
+      savingsDirectByMonth: {},
       avoidedExpenses: [],
       goals,
     };
@@ -2135,11 +2110,6 @@
   }
 
   function closeModal() {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-      timerInterval = null;
-    }
-    activeTimer = null;
     modalBackdrop.hidden = true;
   }
 
@@ -2179,10 +2149,11 @@
           <button class="btn-gold" id="ev-add-exp" type="button">+ Dépense</button>
           <button class="btn-ghost" id="ev-add-money" type="button">+ Argent</button>
         </div>
-        <div class="btn-row" style="margin-bottom:12px">
+        <div class="btn-row" style="margin-bottom:8px">
           <button class="btn-ghost" id="ev-transfer" type="button">Transférer</button>
           <button class="btn-ghost" id="ev-budget" type="button">Budget (${fmt(env.budget)})</button>
         </div>
+        <button class="btn-ghost" id="ev-edit-env" style="width:100%;margin-bottom:12px" type="button">Modifier / Supprimer l’enveloppe</button>
         <div class="row-title" style="font-size:13px;margin-bottom:6px">Historique (${txs.length})</div>
         <div class="stack-list">
           ${txs.length
@@ -2192,7 +2163,7 @@
                     <div class="list-item">
                       <button type="button" data-edit-exp="${esc(t.id)}" style="min-width:0;flex:1;text-align:left;background:none;border:0;color:inherit;padding:0;cursor:pointer">
                         <div class="row-title" style="font-size:13px">${esc(t.description)} ✎</div>
-                        <div class="muted-line">${esc(t.dateTime)} · ${esc(t.tag)}${t.note ? ` · ${esc(t.note)}` : ''}</div>
+                        <div class="muted-line">${esc(t.dateTime)} · ${esc(t.person || 'Famille')} · ${esc(t.tag)}${t.note ? ` · ${esc(t.note)}` : ''}</div>
                       </button>
                       <div style="display:flex;align-items:center;gap:6px">
                         <strong class="tabular" style="color:#ff9bb0">-${money(t.amount)}</strong>
@@ -2253,6 +2224,67 @@
       };
     };
 
+    document.getElementById('ev-edit-env').onclick = () => {
+      const envExpCount = state.expenses.filter((x) => x.envelopeId === env.id).length;
+      const iconChoices = [
+        ['basket', 'Courses / Alimentation'],
+        ['car', 'Voiture'],
+        ['family', 'Famille / Enfants'],
+        ['home', 'Maison'],
+        ['gamepad', 'Loisirs'],
+        ['heart', 'Santé'],
+      ];
+      openModal(
+        `Modifier — ${env.name}`,
+        `
+          <form class="form-stack" id="f-edit-env">
+            <div class="field"><label for="ed-env-name">Nom de l’enveloppe</label><input id="ed-env-name" type="text" value="${esc(env.name)}" required /></div>
+            <div class="form-row">
+              <div class="field"><label for="ed-env-bud">Budget mensuel</label><input id="ed-env-bud" type="number" min="1" step="1" value="${env.budget}" required /></div>
+              <div class="field"><label for="ed-env-icon">Icône</label><select id="ed-env-icon">${iconChoices.map(([v, lbl]) => `<option value="${v}" ${env.icon === v ? 'selected' : ''}>${lbl}</option>`).join('')}</select></div>
+            </div>
+            <div class="btn-row">
+              <button class="btn-danger" id="ed-env-del" type="button">Supprimer</button>
+              <button class="btn-gold" type="submit">Enregistrer</button>
+            </div>
+          </form>
+        `
+      );
+      document.getElementById('f-edit-env').onsubmit = (e) => {
+        e.preventDefault();
+        const newName = document.getElementById('ed-env-name').value.trim();
+        const newBudget = roundDT(document.getElementById('ed-env-bud').value);
+        if (!newName || newBudget <= 0) return;
+        env.name = newName;
+        env.budget = newBudget;
+        env.icon = document.getElementById('ed-env-icon').value;
+        state.expenses.forEach((x) => {
+          if (x.envelopeId === env.id) x.category = newName;
+        });
+        saveState();
+        closeModal();
+        render();
+        showToast(`Enveloppe "${newName}" mise à jour`);
+      };
+      document.getElementById('ed-env-del').onclick = () => {
+        if (state.envelopes.length <= 1) {
+          showToast('Conserve au moins une enveloppe.');
+          return;
+        }
+        openConfirmModal(
+          'Supprimer cette enveloppe ?',
+          `Supprimer définitivement « ${env.name} »${envExpCount > 0 ? ` et ses ${envExpCount} dépense(s) associée(s)` : ''} ?`,
+          () => {
+            state.envelopes = state.envelopes.filter((x) => x.id !== env.id);
+            state.expenses = state.expenses.filter((x) => x.envelopeId !== env.id);
+            saveState();
+            render();
+            showToast(`Enveloppe « ${env.name} » supprimée`);
+          }
+        );
+      };
+    };
+
     modalBody.querySelectorAll('[data-edit-exp]').forEach((b) => {
       b.onclick = () => openEditExpenseModal(b.getAttribute('data-edit-exp'));
     });
@@ -2275,12 +2307,19 @@
     const exp = state.expenses.find((x) => x.id === expId);
     if (!exp) return;
     let selectedTag = exp.tag || 'Nécessaire';
+    const currentPerson = exp.person || 'Famille';
+    const baseMembers = getFamilyMembers();
+    const memberSet = baseMembers.includes(currentPerson) ? baseMembers : [currentPerson, ...baseMembers];
+    const personOpts = memberSet.map((m) => `<option value="${esc(m)}" ${m === currentPerson ? 'selected' : ''}>${esc(m)}</option>`).join('');
     const envOpts = state.envelopes.map((e) => `<option value="${esc(e.id)}" ${e.id === exp.envelopeId ? 'selected' : ''}>${esc(e.name)}</option>`).join('');
     openModal(
       'Modifier la dépense',
       `
         <form class="form-stack" id="f-ed-exp">
-          <div class="field"><label for="ee-env">Enveloppe</label><select id="ee-env" required>${envOpts}</select></div>
+          <div class="form-row">
+            <div class="field"><label for="ee-env">Enveloppe</label><select id="ee-env" required>${envOpts}</select></div>
+            <div class="field"><label for="ee-person">Membre</label><select id="ee-person">${personOpts}</select></div>
+          </div>
           <div class="form-row">
             <div class="field"><label for="ee-desc">Description</label><input id="ee-desc" type="text" value="${esc(exp.description)}" required /></div>
             <div class="field"><label for="ee-amt">Montant (${esc(state.profile.currency)})</label><input id="ee-amt" type="number" min="0.01" step="0.01" value="${exp.amount}" required /></div>
@@ -2321,6 +2360,7 @@
       if (!newEnv || amount <= 0) return;
       exp.envelopeId = newEnv.id;
       exp.category = newEnv.name;
+      exp.person = document.getElementById('ee-person').value || 'Famille';
       exp.description = document.getElementById('ee-desc').value.trim();
       exp.amount = amount;
       exp.dateTime = document.getElementById('ee-dt').value.trim() || exp.dateTime;
@@ -2333,14 +2373,158 @@
     };
   }
 
+  function openProfileModal() {
+    const members = getFamilyMembers();
+    openModal(
+      'Profil & Membres de la famille',
+      `
+        <form class="form-stack" id="f-profile-quick" style="margin-bottom:14px">
+          <div class="field">
+            <label for="pq-name">Votre prénom (Bonjour ...)</label>
+            <input id="pq-name" type="text" value="${esc(state.profile.name)}" required />
+          </div>
+          <div class="field">
+            <label for="pq-tagline">Phrase d’accueil</label>
+            <input id="pq-tagline" type="text" value="${esc(state.profile.tagline || '')}" placeholder="Ensemble vers une vie équilibrée" />
+          </div>
+          <button class="btn-gold" type="submit">Enregistrer mon nom</button>
+        </form>
+        <div class="section-head" style="margin-bottom:6px">
+          <h3 class="section-title" style="margin:0;font-size:14px">Membres de la famille</h3>
+          <button class="chip-btn" id="pq-add-member" type="button">+ Ajouter</button>
+        </div>
+        <div class="list-stack">
+          ${members
+            .map((m) => `
+              <div class="list-item" style="justify-content:space-between;gap:8px">
+                <div class="row-title" style="font-size:13.5px">${esc(m)}</div>
+                <div style="display:flex;gap:6px">
+                  ${m !== 'Famille' ? `<button class="chip-btn" data-pq-rename="${esc(m)}" type="button">Renommer</button>` : '<span class="muted-line">Défaut</span>'}
+                  ${m !== 'Famille' ? `<button class="btn-danger" style="padding:4px 8px;font-size:11px" data-pq-del="${esc(m)}" type="button">Suppr.</button>` : ''}
+                </div>
+              </div>
+            `)
+            .join('')}
+        </div>
+      `
+    );
+    document.getElementById('f-profile-quick').onsubmit = (ev) => {
+      ev.preventDefault();
+      state.profile.name = document.getElementById('pq-name').value.trim() || 'Walid';
+      state.profile.tagline = document.getElementById('pq-tagline').value.trim() || 'Ensemble vers une vie équilibrée';
+      saveState();
+      closeModal();
+      render();
+      showToast('Profil mis à jour');
+    };
+    document.getElementById('pq-add-member').onclick = () => openAddMemberModal(openProfileModal);
+    modalBody.querySelectorAll('[data-pq-rename]').forEach((btn) => {
+      btn.onclick = () => openRenameMemberModal(btn.getAttribute('data-pq-rename'), openProfileModal);
+    });
+    modalBody.querySelectorAll('[data-pq-del]').forEach((btn) => {
+      btn.onclick = () => deleteMemberWithConfirm(btn.getAttribute('data-pq-del'), openProfileModal);
+    });
+  }
+
+  function openAddMemberModal(onDone) {
+    openModal(
+      'Ajouter un membre',
+      `
+        <form class="form-stack" id="f-add-member">
+          <div class="field">
+            <label for="am-name">Prénom ou nom du membre</label>
+            <input id="am-name" type="text" placeholder="Ex: Youssef, Maman..." required />
+          </div>
+          <button class="btn-gold" type="submit">Ajouter à la famille</button>
+        </form>
+      `
+    );
+    document.getElementById('f-add-member').onsubmit = (ev) => {
+      ev.preventDefault();
+      const name = document.getElementById('am-name').value.trim();
+      if (!name) return;
+      const list = getFamilyMembers();
+      if (list.some((m) => m.toLowerCase() === name.toLowerCase())) {
+        showToast('Ce nom existe déjà.');
+        return;
+      }
+      state.members = [...list, name];
+      saveState();
+      closeModal();
+      render();
+      showToast(`${name} ajouté à la famille`);
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function openRenameMemberModal(oldName, onDone) {
+    if (!oldName || oldName === 'Famille') return;
+    openModal(
+      `Renommer — ${oldName}`,
+      `
+        <form class="form-stack" id="f-ren-member">
+          <div class="field">
+            <label for="rm-name">Nouveau nom</label>
+            <input id="rm-name" type="text" value="${esc(oldName)}" required />
+          </div>
+          <button class="btn-gold" type="submit">Enregistrer</button>
+        </form>
+      `
+    );
+    document.getElementById('f-ren-member').onsubmit = (ev) => {
+      ev.preventDefault();
+      const nextName = document.getElementById('rm-name').value.trim();
+      if (!nextName) return;
+      const list = getFamilyMembers();
+      if (nextName !== oldName && list.some((m) => m.toLowerCase() === nextName.toLowerCase())) {
+        showToast('Ce nom existe déjà.');
+        return;
+      }
+      state.members = list.map((m) => (m === oldName ? nextName : m));
+      state.expenses.forEach((e) => {
+        if (e.person === oldName) e.person = nextName;
+      });
+      if (finPersonFilter === oldName) finPersonFilter = nextName;
+      saveState();
+      closeModal();
+      render();
+      showToast(`"${oldName}" renommé en "${nextName}"`);
+      if (typeof onDone === 'function') onDone();
+    };
+  }
+
+  function deleteMemberWithConfirm(name, onDone) {
+    if (!name || name === 'Famille') return;
+    openConfirmModal(
+      `Supprimer « ${name} » ?`,
+      'Les dépenses déjà enregistrées sous ce nom seront rattachées à « Famille ».',
+      () => {
+        state.members = getFamilyMembers().filter((m) => m !== name);
+        state.expenses.forEach((e) => {
+          if (e.person === name) e.person = 'Famille';
+        });
+        if (finPersonFilter === name) finPersonFilter = 'Tous';
+        saveState();
+        render();
+        showToast(`${name} supprimé`);
+        if (typeof onDone === 'function') onDone();
+      }
+    );
+  }
+
   function openAddExpenseModal(defaultEnvId) {
     let selectedTag = 'Nécessaire';
     const envOpts = state.envelopes.map((e) => `<option value="${esc(e.id)}" ${e.id === defaultEnvId ? 'selected' : ''}>${esc(e.name)} (reste ${money(getEnvelopeStats(e).remaining)})</option>`).join('');
+    const personOpts = getFamilyMembers().map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+    const zoneOpts = STOCK_ZONES.filter((z) => z !== 'Toutes').map((z) => `<option value="${esc(z)}" ${z === 'Placard' ? 'selected' : ''}>${esc(z)}</option>`).join('');
     openModal(
       'Nouvelle Dépense',
       `
         <form class="form-stack" id="f-exp">
-          <div class="field"><label for="ex-env">Enveloppe</label><select id="ex-env" required>${envOpts}</select></div>
+          <div class="form-row">
+            <div class="field"><label for="ex-env">Enveloppe</label><select id="ex-env" required>${envOpts}</select></div>
+            <div class="field"><label for="ex-person">Membre</label><select id="ex-person">${personOpts}</select></div>
+          </div>
           <div class="form-row">
             <div class="field"><label for="ex-desc">Description</label><input id="ex-desc" type="text" placeholder="Ex: Courses" required /></div>
             <div class="field"><label for="ex-amt">Montant (${esc(state.profile.currency)})</label><input id="ex-amt" type="number" min="0.01" step="0.01" required /></div>
@@ -2359,9 +2543,12 @@
             <input id="ex-add-stock" type="checkbox" />
             <span>Ajouter aussi un produit au stock maison (déduit 1 fois)</span>
           </label>
-          <div id="ex-stock-fields" hidden class="form-row">
-            <div class="field"><label for="ex-st-name">Produit</label><input id="ex-st-name" type="text" placeholder="Lait" /></div>
-            <div class="field"><label for="ex-st-qty">Quantité</label><input id="ex-st-qty" type="number" min="1" value="1" /></div>
+          <div id="ex-stock-fields" hidden class="form-stack">
+            <div class="form-row">
+              <div class="field"><label for="ex-st-name">Produit</label><input id="ex-st-name" type="text" placeholder="Lait" /></div>
+              <div class="field"><label for="ex-st-qty">Quantité</label><input id="ex-st-qty" type="number" min="1" value="1" /></div>
+            </div>
+            <div class="field"><label for="ex-st-zone">Zone de stockage</label><select id="ex-st-zone">${zoneOpts}</select></div>
           </div>
           <button class="btn-gold" type="submit">Enregistrer la dépense</button>
         </form>
@@ -2391,6 +2578,7 @@
       const env = state.envelopes.find((x) => x.id === envId);
       const description = document.getElementById('ex-desc').value.trim();
       const amount = roundDT(document.getElementById('ex-amt').value);
+      const person = document.getElementById('ex-person').value || 'Famille';
       const note = document.getElementById('ex-note').value.trim();
       if (!env || !description || amount <= 0) return;
 
@@ -2403,6 +2591,7 @@
         dateTime: `${todayISO()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
         monthKey: state.activeMonth,
         category: env.name,
+        person,
         note,
         tag: selectedTag,
       });
@@ -2410,10 +2599,15 @@
       if (chk.checked) {
         const sName = document.getElementById('ex-st-name').value.trim() || description;
         const sQty = Math.max(1, Number(document.getElementById('ex-st-qty').value) || 1);
+        const sZone = document.getElementById('ex-st-zone').value || 'Placard';
+        const unitPrice = roundDT(amount / sQty);
         const existing = state.stockItems.find((i) => !i.isMajorPurchase && i.name.toLowerCase() === sName.toLowerCase());
         if (existing) {
           existing.qty += sQty;
           existing.purchasedAt = todayISO();
+          existing.zone = sZone;
+          existing.priceHistory = existing.priceHistory || [];
+          if (unitPrice > 0 && unitPrice !== existing.price) existing.priceHistory.unshift({ date: todayISO(), price: unitPrice });
           existing.history.unshift({ date: todayISO(), type: 'Entrée', delta: sQty, note: `Achat (${env.name})` });
         } else {
           state.stockItems.push({
@@ -2421,12 +2615,15 @@
             name: sName,
             qty: sQty,
             unit: 'unités',
-            price: roundDT(amount / sQty),
+            zone: sZone,
+            price: unitPrice,
             category: 'Alimentation',
             purchasedAt: todayISO(),
+            expiryDate: '',
             minThreshold: 1,
             isMajorPurchase: false,
             icon: 'can',
+            priceHistory: unitPrice > 0 ? [{ date: todayISO(), price: unitPrice }] : [],
             history: [{ date: todayISO(), type: 'Entrée', delta: sQty, note: `Achat (${env.name})` }],
           });
         }
@@ -2625,23 +2822,38 @@
     const b = state.bills.find((x) => x.id === billId);
     if (!b) return;
     const rem = Math.max(0, roundDT(b.amount - (b.provisioned || 0)));
+    const histHtml = (b.paidHistory || []).slice(0, 8)
+      .map(
+        (p) => `
+          <div class="list-item">
+            <span class="muted-line">${esc(p.date)}</span>
+            <span class="muted-line tabular">Provision ${money(p.fromProvision || 0)} · Libre ${money(p.fromCash || 0)}</span>
+          </div>
+        `
+      )
+      .join('');
+
     openModal(
       b.name,
       `
-        <div class="note-box">Montant total : <strong>${money(b.amount)}</strong> · Déjà provisionné : <strong>${money(b.provisioned || 0)}</strong> · Reste réel à déduire : <strong>${money(rem)}</strong>.</div>
+        <div class="note-box">Montant : <strong>${money(b.amount)}</strong> (${esc(b.frequency)}) · Échéance : <strong>${esc(b.dueDate)}</strong><br/>Provisionné : <strong>${money(b.provisioned || 0)}</strong> · Reste réel à déduire : <strong>${money(rem)}</strong>.</div>
         <form class="form-stack" id="f-bill-prov" style="margin-bottom:10px">
           <div class="field"><label for="bp-amt">Ajouter à la provision</label><input id="bp-amt" type="number" min="1" step="0.1" value="${getBillMonthlyProvision(b)}" required /></div>
           <button class="btn-ghost" type="submit">Provisionner</button>
         </form>
-        <div class="btn-row">
-          <button class="btn-danger" id="bl-del" type="button">Supprimer</button>
+        <div class="btn-row" style="margin-bottom:12px">
+          <button class="btn-ghost" id="bl-edit" type="button">Modifier</button>
           <button class="btn-gold" id="bl-pay" type="button">Payer la facture</button>
         </div>
+        ${histHtml ? `<div class="row-title" style="font-size:12.5px;margin-bottom:6px">Historique des paiements (${b.paidHistory.length})</div><div class="stack-list" style="margin-bottom:10px">${histHtml}</div>` : ''}
+        <button class="btn-danger" id="bl-del" style="width:100%" type="button">Supprimer la facture</button>
       `
     );
+
     document.getElementById('f-bill-prov').onsubmit = (e) => {
       e.preventDefault();
       const amt = roundDT(document.getElementById('bp-amt').value);
+      if (amt <= 0) return;
       b.provisioned = roundDT((b.provisioned || 0) + amt);
       state.billsDirectPaidByMonth[state.activeMonth] = roundDT((state.billsDirectPaidByMonth[state.activeMonth] || 0) + amt);
       saveState();
@@ -2650,17 +2862,50 @@
       showToast(`+${money(amt)} provisionné pour ${b.name}`);
     };
     document.getElementById('bl-pay').onclick = () => {
-      openConfirmModal('Payer cette facture ?', `Seuls ${money(rem)} seront déduits du solde libre (les ${money(b.provisioned || 0)} déjà provisionnés ne seront pas redéduits).`, () => {
-        const fromProv = Math.min(b.amount, b.provisioned || 0);
-        const fromCash = Math.max(0, roundDT(b.amount - fromProv));
-        b.paidHistory = b.paidHistory || [];
-        b.paidHistory.unshift({ id: uid('bp'), date: todayISO(), fromProvision: fromProv, fromCash });
-        b.provisioned = Math.max(0, roundDT((b.provisioned || 0) - fromProv));
-        state.billsDirectPaidByMonth[state.activeMonth] = roundDT((state.billsDirectPaidByMonth[state.activeMonth] || 0) + fromCash);
+      const nextDue = advanceDueDate(b.dueDate, b.frequency);
+      openConfirmModal(
+        'Payer cette facture ?',
+        `Seuls ${money(rem)} seront déduits du solde libre (les ${money(b.provisioned || 0)} déjà provisionnés ne seront pas redéduits). Prochaine échéance : ${nextDue}.`,
+        () => {
+          const fromProv = Math.min(b.amount, b.provisioned || 0);
+          const fromCash = Math.max(0, roundDT(b.amount - fromProv));
+          b.paidHistory = b.paidHistory || [];
+          b.paidHistory.unshift({ id: uid('bp'), date: todayISO(), fromProvision: fromProv, fromCash });
+          b.provisioned = Math.max(0, roundDT((b.provisioned || 0) - fromProv));
+          b.dueDate = nextDue;
+          state.billsDirectPaidByMonth[state.activeMonth] = roundDT((state.billsDirectPaidByMonth[state.activeMonth] || 0) + fromCash);
+          saveState();
+          render();
+          showToast(`${b.name} payée · Prochaine échéance : ${nextDue}`);
+        }
+      );
+    };
+    document.getElementById('bl-edit').onclick = () => {
+      openModal(
+        `Modifier — ${b.name}`,
+        `
+          <form class="form-stack" id="f-ebill">
+            <div class="field"><label for="eb-name">Nom</label><input id="eb-name" type="text" value="${esc(b.name)}" required /></div>
+            <div class="form-row">
+              <div class="field"><label for="eb-amt">Montant</label><input id="eb-amt" type="number" min="0.1" step="0.1" value="${b.amount}" required /></div>
+              <div class="field"><label for="eb-freq">Fréquence</label><select id="eb-freq"><option value="mensuel" ${b.frequency === 'mensuel' ? 'selected' : ''}>Mensuel</option><option value="trimestriel" ${b.frequency === 'trimestriel' ? 'selected' : ''}>Trimestriel</option><option value="semestriel" ${b.frequency === 'semestriel' ? 'selected' : ''}>Semestriel</option><option value="annuel" ${b.frequency === 'annuel' ? 'selected' : ''}>Annuel</option></select></div>
+            </div>
+            <div class="field"><label for="eb-due">Échéance</label><input id="eb-due" type="date" value="${esc(b.dueDate)}" required /></div>
+            <button class="btn-gold" type="submit">Enregistrer</button>
+          </form>
+        `
+      );
+      document.getElementById('f-ebill').onsubmit = (ev) => {
+        ev.preventDefault();
+        b.name = document.getElementById('eb-name').value.trim();
+        b.amount = roundDT(document.getElementById('eb-amt').value);
+        b.frequency = document.getElementById('eb-freq').value;
+        b.dueDate = document.getElementById('eb-due').value;
         saveState();
+        closeModal();
         render();
-        showToast(`${b.name} payée sans double déduction`);
-      });
+        showToast('Facture mise à jour');
+      };
     };
     document.getElementById('bl-del').onclick = () => {
       openConfirmModal('Supprimer la facture ?', `Supprimer définitivement « ${b.name} » ?`, () => {
@@ -2708,28 +2953,58 @@
   function openSavingModal(savId) {
     const sp = state.savingsSpaces.find((x) => x.id === savId);
     if (!sp) return;
+    const histHtml = (sp.history || []).slice(0, 10)
+      .map(
+        (h) => `
+          <div class="list-item">
+            <div style="min-width:0;flex:1">
+              <div class="row-title" style="font-size:12.5px">${esc(h.note || 'Mouvement')}</div>
+              <div class="muted-line">${esc(h.date)}</div>
+            </div>
+            <strong class="tabular" style="color:${h.delta >= 0 ? '#5ef0ad' : '#ff9bb0'}">${h.delta >= 0 ? '+' : ''}${money(h.delta)}</strong>
+          </div>
+        `
+      )
+      .join('');
+
     openModal(
       sp.name,
       `
-        <div class="note-box">${sp.type === 'protected' ? 'Réserve protégée : exclue du budget disponible.' : 'Espace suivi dans ton épargne réelle.'}</div>
-        <form class="form-stack" id="f-sav-move">
+        <div class="note-box">${sp.type === 'protected' ? 'Réserve protégée : exclue du budget disponible.' : 'Espace suivi dans ton épargne réelle.'} Solde actuel : <strong>${money(sp.balance)}</strong>.</div>
+        <form class="form-stack" id="f-sav-move" style="margin-bottom:10px">
           <div class="form-row">
-            <div class="field"><label for="sv-amt">Montant</label><input id="sv-amt" type="number" min="1" step="0.1" value="100" required /></div>
+            <div class="field"><label for="sv-amt">Montant</label><input id="sv-amt" type="number" min="0.5" step="0.5" value="100" required /></div>
             <div class="field"><label for="sv-tar">Objectif</label><input id="sv-tar" type="number" min="1" value="${sp.target}" required /></div>
           </div>
+          <label class="checkbox-line">
+            <input id="sv-deduct-cash" type="checkbox" />
+            <span>Déduire aussi du solde disponible du mois (${money(getUnallocatedAvailable())})</span>
+          </label>
           <div class="btn-row">
             <button class="btn-danger" id="sv-with" type="button">Retirer</button>
             <button class="btn-gold" type="submit">Ajouter +</button>
           </div>
         </form>
+        <div class="btn-row" style="margin-bottom:12px">
+          <button class="btn-ghost" id="sv-edit" type="button">Modifier l’espace</button>
+          <button class="btn-danger" id="sv-del" type="button">Supprimer</button>
+        </div>
+        ${histHtml ? `<div class="row-title" style="font-size:12.5px;margin-bottom:6px">Historique (${sp.history.length})</div><div class="stack-list">${histHtml}</div>` : '<div class="empty-state">Aucun mouvement enregistré.</div>'}
       `
     );
+
     document.getElementById('f-sav-move').onsubmit = (e) => {
       e.preventDefault();
       const amt = roundDT(document.getElementById('sv-amt').value);
+      const deductCash = document.getElementById('sv-deduct-cash').checked;
       sp.target = roundDT(document.getElementById('sv-tar').value);
       sp.balance = roundDT(sp.balance + amt);
-      sp.history.unshift({ id: uid('sh'), date: todayISO(), delta: amt, note: 'Versement' });
+      sp.history = sp.history || [];
+      sp.history.unshift({ id: uid('sh'), date: todayISO(), delta: amt, note: deductCash ? 'Versement (depuis disponible)' : 'Versement' });
+      if (deductCash) {
+        state.savingsDirectByMonth = state.savingsDirectByMonth || {};
+        state.savingsDirectByMonth[state.activeMonth] = roundDT((state.savingsDirectByMonth[state.activeMonth] || 0) + amt);
+      }
       saveState();
       closeModal();
       render();
@@ -2743,10 +3018,47 @@
       }
       openConfirmModal('Confirmer le retrait ?', `Retirer ${money(amt)} de « ${sp.name} » ?`, () => {
         sp.balance = roundDT(sp.balance - amt);
+        sp.history = sp.history || [];
         sp.history.unshift({ id: uid('sh'), date: todayISO(), delta: -amt, note: 'Retrait confirmé' });
         saveState();
         render();
         showToast(`-${money(amt)} retiré`);
+      });
+    };
+    document.getElementById('sv-edit').onclick = () => {
+      openModal(
+        `Modifier — ${sp.name}`,
+        `
+          <form class="form-stack" id="f-esav">
+            <div class="field"><label for="esv-name">Nom</label><input id="esv-name" type="text" value="${esc(sp.name)}" required /></div>
+            <div class="form-row">
+              <div class="field"><label for="esv-type">Type</label><select id="esv-type"><option value="general" ${sp.type === 'general' ? 'selected' : ''}>Épargne générale</option><option value="objective" ${sp.type === 'objective' ? 'selected' : ''}>Objectif</option><option value="emergency" ${sp.type === 'emergency' ? 'selected' : ''}>Urgence</option><option value="protected" ${sp.type === 'protected' ? 'selected' : ''}>Réserve protégée</option></select></div>
+              <div class="field"><label for="esv-tar">Objectif</label><input id="esv-tar" type="number" min="1" value="${sp.target}" required /></div>
+            </div>
+            <button class="btn-gold" type="submit">Enregistrer</button>
+          </form>
+        `
+      );
+      document.getElementById('f-esav').onsubmit = (ev) => {
+        ev.preventDefault();
+        sp.name = document.getElementById('esv-name').value.trim();
+        sp.type = document.getElementById('esv-type').value;
+        sp.target = roundDT(document.getElementById('esv-tar').value);
+        saveState();
+        closeModal();
+        render();
+        showToast('Espace d’épargne mis à jour');
+      };
+    };
+    document.getElementById('sv-del').onclick = () => {
+      openConfirmModal('Supprimer cet espace ?', `Supprimer définitivement « ${sp.name} » (${money(sp.balance)}) ?`, () => {
+        state.savingsSpaces = state.savingsSpaces.filter((x) => x.id !== sp.id);
+        state.goals.forEach((g) => {
+          if (g.linkedSavingId === sp.id) delete g.linkedSavingId;
+        });
+        saveState();
+        render();
+        showToast('Espace d’épargne supprimé');
       });
     };
   }
@@ -2756,26 +3068,85 @@
     if (!d) return;
     const paid = roundDT((d.payments || []).reduce((s, p) => s + p.amount, 0));
     const rem = Math.max(0, roundDT(d.initialAmount - paid));
+    const histHtml = (d.payments || []).slice(0, 10)
+      .map(
+        (p) => `
+          <div class="list-item">
+            <div style="min-width:0;flex:1">
+              <div class="row-title" style="font-size:12.5px">${esc(p.note || 'Remboursement')}</div>
+              <div class="muted-line">${esc(p.date)}</div>
+            </div>
+            <strong class="tabular" style="color:#5ef0ad">${money(p.amount)}</strong>
+          </div>
+        `
+      )
+      .join('');
+
     openModal(
       d.counterparty,
       `
-        <div class="muted-line tabular" style="margin-bottom:10px">Restant : <strong style="color:#ffd466">${money(rem)}</strong> / ${money(d.initialAmount)}</div>
-        <form class="form-stack" id="f-pay-debt">
-          <div class="field"><label for="pd-amt">Enregistrer un paiement</label><input id="pd-amt" type="number" min="1" max="${rem || 1}" step="0.1" value="${Math.min(100, rem || 1)}" required /></div>
-          <button class="btn-gold" type="submit">Confirmer le paiement</button>
-        </form>
+        <div class="muted-line tabular" style="margin-bottom:10px">Restant : <strong style="color:#ffd466">${money(rem)}</strong> / ${money(d.initialAmount)} · Échéance ${esc(d.dueDate)}</div>
+        ${rem > 0 ? `
+          <form class="form-stack" id="f-pay-debt" style="margin-bottom:10px">
+            <div class="field"><label for="pd-amt">Enregistrer un paiement</label><input id="pd-amt" type="number" min="0.5" max="${rem}" step="0.1" value="${Math.min(100, rem)}" required /></div>
+            <button class="btn-gold" type="submit">Confirmer le paiement</button>
+          </form>
+        ` : '<div class="note-box">Dette intégralement remboursée ✓</div>'}
+        <div class="btn-row" style="margin-bottom:12px">
+          <button class="btn-ghost" id="db-edit" type="button">Modifier</button>
+          <button class="btn-danger" id="db-del" type="button">Supprimer</button>
+        </div>
+        ${histHtml ? `<div class="row-title" style="font-size:12.5px;margin-bottom:6px">Historique des paiements (${d.payments.length})</div><div class="stack-list">${histHtml}</div>` : '<div class="empty-state">Aucun paiement effectué.</div>'}
       `
     );
-    document.getElementById('f-pay-debt').onsubmit = (e) => {
-      e.preventDefault();
-      const amt = roundDT(document.getElementById('pd-amt').value);
-      if (amt <= 0 || amt > rem) return;
-      d.payments.unshift({ id: uid('dp'), amount: amt, date: todayISO(), note: 'Remboursement' });
-      state.debtPaidByMonth[state.activeMonth] = roundDT((state.debtPaidByMonth[state.activeMonth] || 0) + amt);
-      saveState();
-      closeModal();
-      render();
-      showToast(`Paiement de ${money(amt)} enregistré`);
+
+    const payForm = document.getElementById('f-pay-debt');
+    if (payForm) {
+      payForm.onsubmit = (e) => {
+        e.preventDefault();
+        const amt = roundDT(document.getElementById('pd-amt').value);
+        if (amt <= 0 || amt > rem) return;
+        d.payments = d.payments || [];
+        d.payments.unshift({ id: uid('dp'), amount: amt, date: todayISO(), note: 'Remboursement' });
+        state.debtPaidByMonth[state.activeMonth] = roundDT((state.debtPaidByMonth[state.activeMonth] || 0) + amt);
+        saveState();
+        closeModal();
+        render();
+        showToast(`Paiement de ${money(amt)} enregistré`);
+      };
+    }
+    document.getElementById('db-edit').onclick = () => {
+      openModal(
+        `Modifier — ${d.counterparty}`,
+        `
+          <form class="form-stack" id="f-edebt">
+            <div class="field"><label for="ed-cp">Personne ou organisme</label><input id="ed-cp" type="text" value="${esc(d.counterparty)}" required /></div>
+            <div class="form-row">
+              <div class="field"><label for="ed-amt">Montant initial</label><input id="ed-amt" type="number" min="1" step="0.1" value="${d.initialAmount}" required /></div>
+              <div class="field"><label for="ed-due">Échéance</label><input id="ed-due" type="date" value="${esc(d.dueDate)}" required /></div>
+            </div>
+            <button class="btn-gold" type="submit">Enregistrer</button>
+          </form>
+        `
+      );
+      document.getElementById('f-edebt').onsubmit = (ev) => {
+        ev.preventDefault();
+        d.counterparty = document.getElementById('ed-cp').value.trim();
+        d.initialAmount = roundDT(document.getElementById('ed-amt').value);
+        d.dueDate = document.getElementById('ed-due').value;
+        saveState();
+        closeModal();
+        render();
+        showToast('Dette mise à jour');
+      };
+    };
+    document.getElementById('db-del').onclick = () => {
+      openConfirmModal('Supprimer cette dette ?', `Supprimer définitivement « ${d.counterparty} » ?`, () => {
+        state.debtsToPay = state.debtsToPay.filter((x) => x.id !== d.id);
+        saveState();
+        render();
+        showToast('Dette supprimée');
+      });
     };
   }
 
@@ -2784,27 +3155,83 @@
     if (!r) return;
     const got = roundDT((r.receipts || []).reduce((s, x) => s + x.amount, 0));
     const rem = Math.max(0, roundDT(r.expectedAmount - got));
+    const histHtml = (r.receipts || []).slice(0, 10)
+      .map(
+        (x) => `
+          <div class="list-item">
+            <span class="muted-line">${esc(x.date)} · Reçu</span>
+            <strong class="tabular" style="color:#5ef0ad">+${money(x.amount)}</strong>
+          </div>
+        `
+      )
+      .join('');
+
     openModal(
       r.person,
       `
-        <div class="note-box">En attente : <strong>${money(rem)}</strong>. En confirmant la réception, la somme sera ajoutée comme revenu réel du mois.</div>
-        <form class="form-stack" id="f-rec-get">
-          <div class="field"><label for="rg-amt">Montant réellement reçu</label><input id="rg-amt" type="number" min="1" max="${rem || 1}" step="0.1" value="${rem}" required /></div>
-          <button class="btn-gold" type="submit">Confirmer la réception</button>
-        </form>
+        <div class="note-box">En attente : <strong>${money(rem)}</strong> / ${money(r.expectedAmount)} · Date prévue : <strong>${esc(r.expectedDate)}</strong>.<br/>En confirmant la réception, la somme sera ajoutée comme revenu réel du mois.</div>
+        ${rem > 0 ? `
+          <form class="form-stack" id="f-rec-get" style="margin-bottom:10px">
+            <div class="field"><label for="rg-amt">Montant réellement reçu</label><input id="rg-amt" type="number" min="0.5" max="${rem}" step="0.1" value="${rem}" required /></div>
+            <button class="btn-gold" type="submit">Confirmer la réception</button>
+          </form>
+        ` : '<div class="note-box">Créance entièrement encaissée ✓</div>'}
+        <div class="btn-row" style="margin-bottom:12px">
+          <button class="btn-ghost" id="rc-edit" type="button">Modifier</button>
+          <button class="btn-danger" id="rc-del" type="button">Supprimer</button>
+        </div>
+        ${histHtml ? `<div class="row-title" style="font-size:12.5px;margin-bottom:6px">Historique des encaissements (${r.receipts.length})</div><div class="stack-list">${histHtml}</div>` : '<div class="empty-state">Aucun encaissement reçu.</div>'}
       `
     );
-    document.getElementById('f-rec-get').onsubmit = (e) => {
-      e.preventDefault();
-      const amt = roundDT(document.getElementById('rg-amt').value);
-      if (amt <= 0 || amt > rem) return;
-      const incId = uid('inc');
-      state.incomes.unshift({ id: incId, source: `Reçu : ${r.person}`, amount: amt, date: todayISO(), monthKey: state.activeMonth, note: 'Créance encaissée' });
-      r.receipts.unshift({ id: uid('rc'), amount: amt, date: todayISO(), incomeId: incId });
-      saveState();
-      closeModal();
-      render();
-      showToast(`+${money(amt)} reçu et ajouté aux revenus réels`);
+
+    const recForm = document.getElementById('f-rec-get');
+    if (recForm) {
+      recForm.onsubmit = (e) => {
+        e.preventDefault();
+        const amt = roundDT(document.getElementById('rg-amt').value);
+        if (amt <= 0 || amt > rem) return;
+        const incId = uid('inc');
+        state.incomes.unshift({ id: incId, source: `Reçu : ${r.person}`, amount: amt, date: todayISO(), monthKey: state.activeMonth, note: 'Créance encaissée' });
+        r.receipts = r.receipts || [];
+        r.receipts.unshift({ id: uid('rc'), amount: amt, date: todayISO(), incomeId: incId });
+        saveState();
+        closeModal();
+        render();
+        showToast(`+${money(amt)} reçu et ajouté aux revenus réels`);
+      };
+    }
+    document.getElementById('rc-edit').onclick = () => {
+      openModal(
+        `Modifier — ${r.person}`,
+        `
+          <form class="form-stack" id="f-erec">
+            <div class="field"><label for="er-p">Personne</label><input id="er-p" type="text" value="${esc(r.person)}" required /></div>
+            <div class="form-row">
+              <div class="field"><label for="er-amt">Montant attendu</label><input id="er-amt" type="number" min="1" step="0.1" value="${r.expectedAmount}" required /></div>
+              <div class="field"><label for="er-dt">Date prévue</label><input id="er-dt" type="date" value="${esc(r.expectedDate)}" required /></div>
+            </div>
+            <button class="btn-gold" type="submit">Enregistrer</button>
+          </form>
+        `
+      );
+      document.getElementById('f-erec').onsubmit = (ev) => {
+        ev.preventDefault();
+        r.person = document.getElementById('er-p').value.trim();
+        r.expectedAmount = roundDT(document.getElementById('er-amt').value);
+        r.expectedDate = document.getElementById('er-dt').value;
+        saveState();
+        closeModal();
+        render();
+        showToast('Créance mise à jour');
+      };
+    };
+    document.getElementById('rc-del').onclick = () => {
+      openConfirmModal('Supprimer cette créance ?', `Supprimer définitivement « ${r.person} » ?`, () => {
+        state.moneyToReceive = state.moneyToReceive.filter((x) => x.id !== r.id);
+        saveState();
+        render();
+        showToast('Créance supprimée');
+      });
     };
   }
 
@@ -2812,25 +3239,51 @@
     const it = state.stockItems.find((x) => x.id === id);
     if (!it) return;
     let qty = it.qty;
+    const zoneOpts = STOCK_ZONES.filter((z) => z !== 'Toutes').map((z) => `<option value="${esc(z)}" ${(it.zone || 'Placard') === z ? 'selected' : ''}>${esc(z)}</option>`).join('');
+    const catOpts = [...STOCK_CATS, 'Équipement'].map((c) => `<option value="${esc(c)}" ${it.category === c ? 'selected' : ''}>${esc(c)}</option>`).join('');
+    const movHistHtml = (it.history || []).slice(0, 8)
+      .map(
+        (h) => `
+          <div class="list-item">
+            <div style="min-width:0;flex:1">
+              <div class="row-title" style="font-size:12.5px">${esc(h.type || 'Mouvement')}${h.note ? ` · ${esc(h.note)}` : ''}</div>
+              <div class="muted-line">${esc(h.date)}</div>
+            </div>
+            <strong class="tabular" style="color:${Number(h.delta) >= 0 ? '#5ef0ad' : '#ff9bb0'}">${Number(h.delta) >= 0 ? '+' : ''}${h.delta}</strong>
+          </div>
+        `
+      )
+      .join('');
     const priceHistHtml = (it.priceHistory || []).slice(0, 5)
       .map((ph) => `<div class="list-item"><span class="muted-line">${esc(ph.date)}</span><strong class="tabular">${money(ph.price)}</strong></div>`)
       .join('');
+
     openModal(
       it.name,
       `
         <div style="text-align:center">
           <div style="display:flex;justify-content:center;margin-bottom:6px">${iconSvg(it.icon || 'can', 50)}</div>
-          <div class="muted-line">${esc(it.category)} · Prix ${money(it.price)} · Seuil ${it.minThreshold}</div>
+          <div class="muted-line">${esc(it.category)} · ${esc(it.zone || 'Placard')} · Seuil ${it.minThreshold}</div>
           <div class="qty-stepper">
             <button class="qty-btn" id="q-m" type="button">−</button>
             <span class="qty-big tabular" id="q-v">${qty}</span>
             <button class="qty-btn" id="q-p" type="button">+</button>
           </div>
         </div>
-        <div class="form-row" style="margin-bottom:10px">
-          <div class="field"><label for="q-price">Prix unitaire</label><input id="q-price" type="number" min="0" step="0.05" value="${it.price}" /></div>
-          <div class="field"><label for="q-exp">Expiration</label><input id="q-exp" type="date" value="${esc(it.expiryDate || '')}" /></div>
+        <div class="form-row" style="margin-bottom:8px">
+          <div class="field"><label for="q-name">Nom</label><input id="q-name" type="text" value="${esc(it.name)}" /></div>
+          <div class="field"><label for="q-unit">Unité</label><input id="q-unit" type="text" value="${esc(it.unit || 'unités')}" placeholder="unités, kg, L..." /></div>
         </div>
+        <div class="form-row" style="margin-bottom:8px">
+          <div class="field"><label for="q-zone">Zone</label><select id="q-zone">${zoneOpts}</select></div>
+          <div class="field"><label for="q-cat">Catégorie</label><select id="q-cat">${catOpts}</select></div>
+        </div>
+        <div class="form-row" style="margin-bottom:8px">
+          <div class="field"><label for="q-price">Prix unitaire</label><input id="q-price" type="number" min="0" step="0.05" value="${it.price}" /></div>
+          <div class="field"><label for="q-thr">Seuil min</label><input id="q-thr" type="number" min="0" value="${it.minThreshold}" /></div>
+        </div>
+        <div class="field" style="margin-bottom:10px"><label for="q-exp">Expiration</label><input id="q-exp" type="date" value="${esc(it.expiryDate || '')}" /></div>
+        ${movHistHtml ? `<div class="row-title" style="font-size:12.5px;margin-bottom:5px">Entrées / Sorties (${it.history.length})</div><div class="stack-list" style="margin-bottom:10px">${movHistHtml}</div>` : ''}
         ${priceHistHtml ? `<div class="row-title" style="font-size:12.5px;margin-bottom:5px">Historique des prix</div><div class="stack-list" style="margin-bottom:12px">${priceHistHtml}</div>` : ''}
         <div class="btn-row">
           <button class="btn-danger" id="q-del" type="button">Supprimer</button>
@@ -2843,19 +3296,26 @@
     document.getElementById('q-p').onclick = () => { qty += 1; vEl.textContent = qty; };
     document.getElementById('q-save').onclick = () => {
       const delta = qty - it.qty;
+      it.history = it.history || [];
       if (delta !== 0) it.history.unshift({ date: todayISO(), type: delta > 0 ? 'Entrée' : 'Sortie', delta, note: 'Ajustement manuel' });
       it.qty = qty;
+      const newName = document.getElementById('q-name').value.trim();
+      if (newName) it.name = newName;
+      it.unit = document.getElementById('q-unit').value.trim() || 'unités';
+      it.zone = document.getElementById('q-zone').value || 'Placard';
+      it.category = document.getElementById('q-cat').value || it.category;
+      it.minThreshold = Math.max(0, Number(document.getElementById('q-thr').value) || 0);
       const newPrice = roundDT(document.getElementById('q-price').value);
-      if (newPrice > 0 && newPrice !== it.price) {
+      if (newPrice >= 0 && newPrice !== it.price) {
         it.price = newPrice;
         it.priceHistory = it.priceHistory || [];
-        it.priceHistory.unshift({ date: todayISO(), price: newPrice });
+        if (newPrice > 0) it.priceHistory.unshift({ date: todayISO(), price: newPrice });
       }
       it.expiryDate = document.getElementById('q-exp').value || '';
       saveState();
       closeModal();
       render();
-      showToast(`${it.name} mis à jour (${it.qty})`);
+      showToast(`${it.name} mis à jour (${it.qty} ${it.unit})`);
     };
     document.getElementById('q-del').onclick = () => {
       openConfirmModal('Supprimer ce produit ?', `Retirer « ${it.name} » du stock ?`, () => {
@@ -2868,6 +3328,7 @@
   }
 
   function openAddStockModal() {
+    const zoneOpts = STOCK_ZONES.filter((z) => z !== 'Toutes').map((z) => `<option value="${esc(z)}" ${z === 'Placard' ? 'selected' : ''}>${esc(z)}</option>`).join('');
     openModal(
       'Ajouter au Stock',
       `
@@ -2875,11 +3336,15 @@
           <div class="field"><label for="ns-name">Nom</label><input id="ns-name" type="text" placeholder="Pâtes, Sucre, Frigo..." required /></div>
           <div class="form-row">
             <div class="field"><label for="ns-qty">Quantité</label><input id="ns-qty" type="number" min="0" value="2" required /></div>
+            <div class="field"><label for="ns-unit">Unité</label><input id="ns-unit" type="text" value="unités" placeholder="kg, L, boîtes..." /></div>
+          </div>
+          <div class="form-row">
             <div class="field"><label for="ns-price">Prix unitaire</label><input id="ns-price" type="number" min="0" step="0.1" value="3" /></div>
+            <div class="field"><label for="ns-thr">Seuil min</label><input id="ns-thr" type="number" min="0" value="1" /></div>
           </div>
           <div class="form-row">
             <div class="field"><label for="ns-cat">Catégorie</label><select id="ns-cat">${STOCK_CATS.map((c) => `<option>${c}</option>`).join('')}<option>Équipement</option></select></div>
-            <div class="field"><label for="ns-thr">Seuil min</label><input id="ns-thr" type="number" min="0" value="1" /></div>
+            <div class="field"><label for="ns-zone">Zone</label><select id="ns-zone">${zoneOpts}</select></div>
           </div>
           <div class="field"><label for="ns-exp">Date d’expiration (facultatif)</label><input id="ns-exp" type="date" /></div>
           <label class="checkbox-line"><input id="ns-major" type="checkbox" /><span>Achat important / équipement durable</span></label>
@@ -2895,7 +3360,8 @@
         id: uid('st'),
         name: document.getElementById('ns-name').value.trim(),
         qty,
-        unit: 'unités',
+        unit: document.getElementById('ns-unit').value.trim() || 'unités',
+        zone: document.getElementById('ns-zone').value || 'Placard',
         price,
         category: document.getElementById('ns-cat').value,
         purchasedAt: todayISO(),
@@ -2913,94 +3379,36 @@
     };
   }
 
-  function openRestTimerModal(seconds) {
-    activeTimer = { rem: seconds, total: seconds, running: true };
-    openModal(
-      'Chrono de repos',
-      `
-        <div style="text-align:center;padding:8px 0">
-          <div class="timer-ring-wrap">
-            <svg viewBox="0 0 158 158">
-              <circle cx="79" cy="79" r="66" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="9"/>
-              <circle id="r-arc" cx="79" cy="79" r="66" fill="none" stroke="#5ef0ad" stroke-width="9" stroke-linecap="round" stroke-dasharray="0 415"/>
-            </svg>
-            <div class="timer-time tabular" id="r-clk">${seconds}s</div>
-          </div>
-          <div class="muted-line">Récupère bien avant la prochaine série</div>
-        </div>
-        <div class="btn-row" style="margin-top:12px">
-          <button class="btn-ghost" id="r-tog" type="button">Pause</button>
-          <button class="btn-gold" id="r-stop" type="button">Fermer</button>
-        </div>
-      `
-    );
-    const upd = () => {
-      const pct = ((activeTimer.total - activeTimer.rem) / Math.max(1, activeTimer.total)) * 100;
-      const clk = document.getElementById('r-clk');
-      const arc = document.getElementById('r-arc');
-      const tog = document.getElementById('r-tog');
-      if (clk) clk.textContent = activeTimer.rem > 0 ? `${activeTimer.rem}s` : 'GO !';
-      if (arc) arc.setAttribute('stroke-dasharray', `${((pct / 100) * 414.7).toFixed(1)} 414.7`);
-      if (tog) tog.textContent = activeTimer.running ? 'Pause' : 'Reprendre';
-    };
-    timerInterval = setInterval(() => {
-      if (!activeTimer || !activeTimer.running) return;
-      if (activeTimer.rem > 0) {
-        activeTimer.rem--;
-        upd();
-      } else {
-        clearInterval(timerInterval);
-        timerInterval = null;
-        showToast('Repos terminé ! C’est reparti !');
-        if (navigator.vibrate) try { navigator.vibrate([120, 80, 120]); } catch (_) {}
-      }
-    }, 1000);
-    document.getElementById('r-tog').onclick = () => { activeTimer.running = !activeTimer.running; upd(); };
-    document.getElementById('r-stop').onclick = closeModal;
-  }
-
   function openQuickAddModal() {
     openModal(
       'Saisie express',
       `
         <div class="stack-list">
           <button class="row-card" id="qa-exp" type="button">
-            <div class="row-main"><div class="row-title">Dépense express</div><div class="row-sub">Avec raccourcis 5, 10, 20, 50 DT</div></div>
+            <div class="row-main"><div class="row-title">Dépense express</div><div class="row-sub">Avec membre et raccourcis 5, 10, 20, 50 DT</div></div>
             <span class="chevron">${NAV_ICONS.chevronRight}</span>
           </button>
-          <button class="row-card" id="qa-act" type="button">
-            <div class="row-main"><div class="row-title">Valider une activité du jour</div><div class="row-sub">Met à jour ta série et la heatmap</div></div>
+          <button class="row-card" id="qa-av" type="button">
+            <div class="row-main"><div class="row-title">Dépense évitée</div><div class="row-sub">Économie potentielle (hors solde réel)</div></div>
             <span class="chevron">${NAV_ICONS.chevronRight}</span>
           </button>
           <button class="row-card" id="qa-st" type="button">
-            <div class="row-main"><div class="row-title">Ajout stock rapide</div><div class="row-sub">Produit, prix et date d’expiration</div></div>
+            <div class="row-main"><div class="row-title">Ajout stock rapide</div><div class="row-sub">Produit, zone, prix et date d’expiration</div></div>
             <span class="chevron">${NAV_ICONS.chevronRight}</span>
           </button>
         </div>
       `
     );
     document.getElementById('qa-exp').onclick = () => openAddExpenseModal();
-    document.getElementById('qa-st').onclick = () => openAddStockModal();
-    document.getElementById('qa-act').onclick = () => {
-      const pending = state.activities.items.filter((a) => !a.doneToday);
-      const list = (pending.length ? pending : state.activities.items)
-        .map((a) => `<button class="row-card" data-qa-do="${esc(a.id)}" type="button"><div class="row-main"><div class="row-title">${esc(a.name)}</div><div class="row-sub">${a.targetMin} min</div></div><span class="btn-green" style="min-height:32px">Valider</span></button>`)
-        .join('');
-      openModal('Valider une activité', `<div class="stack-list">${list}</div>`);
-      modalBody.querySelectorAll('[data-qa-do]').forEach((btn) => {
-        btn.onclick = () => {
-          const act = state.activities.items.find((x) => x.id === btn.getAttribute('data-qa-do'));
-          if (!act) return;
-          act.doneToday = true;
-          state.activities.logs.unshift({ id: uid('lg'), activityId: act.id, name: act.name, minutes: act.targetMin, date: todayISO() });
-          state.activities.streakDays = Math.min(state.activities.streakTarget, state.activities.streakDays + 1);
-          saveState();
-          closeModal();
-          render();
-          showToast(`"${act.name}" validée !`);
-        };
-      });
+    document.getElementById('qa-av').onclick = () => {
+      const trigger = document.createElement('button');
+      trigger.setAttribute('data-action', 'open-add-avoided');
+      trigger.hidden = true;
+      document.body.appendChild(trigger);
+      trigger.click();
+      trigger.remove();
     };
+    document.getElementById('qa-st').onclick = () => openAddStockModal();
   }
 
   function renderPinLockOverlay() {
@@ -3057,178 +3465,65 @@
     });
   }
 
-  function openActivityTimerModal(actId) {
-    const act = state.activities.items.find((a) => a.id === actId);
-    if (!act) return;
-    const totalSec = act.targetMin * 60;
-    activeTimer = { act, rem: totalSec, total: totalSec, running: true };
+  function openGoalModal(goalId) {
+    const g = state.goals.find((x) => x.id === goalId);
+    if (!g) return;
+    const savOpts = [
+      `<option value="">Aucun (suivi manuel)</option>`,
+      ...state.savingsSpaces.map((s) => `<option value="${esc(s.id)}" ${g.linkedSavingId === s.id ? 'selected' : ''}>Épargne · ${esc(s.name)} (${money(s.balance)})</option>`),
+    ].join('');
     openModal(
-      act.name,
+      'Modifier l’objectif',
       `
-        <div style="text-align:center;padding:8px 0">
-          <div class="timer-ring-wrap">
-            <svg viewBox="0 0 158 158">
-              <circle cx="79" cy="79" r="66" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="9"/>
-              <circle id="t-arc" cx="79" cy="79" r="66" fill="none" stroke="#f8c84c" stroke-width="9" stroke-linecap="round" stroke-dasharray="0 415"/>
-            </svg>
-            <div class="timer-time tabular" id="t-clk">${String(act.targetMin).padStart(2, '0')}:00</div>
-          </div>
-          <div class="muted-line">Objectif : ${act.targetMin} min (${esc(act.freq)})</div>
-        </div>
-        <div class="btn-row" style="margin-top:12px">
-          <button class="btn-ghost" id="t-tog" type="button">Pause</button>
-          <button class="btn-gold" id="t-done" type="button">Terminer & Valider</button>
-        </div>
-      `
-    );
-    const upd = () => {
-      const m = Math.floor(activeTimer.rem / 60);
-      const s = activeTimer.rem % 60;
-      const pct = ((activeTimer.total - activeTimer.rem) / activeTimer.total) * 100;
-      document.getElementById('t-clk').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-      document.getElementById('t-arc').setAttribute('stroke-dasharray', `${((pct / 100) * 414.7).toFixed(1)} 414.7`);
-      document.getElementById('t-tog').textContent = activeTimer.running ? 'Pause' : 'Reprendre';
-    };
-    const finish = () => {
-      act.doneToday = true;
-      state.activities.logs.unshift({ id: uid('lg'), activityId: act.id, name: act.name, minutes: act.targetMin, date: todayISO() });
-      state.activities.streakDays = Math.min(state.activities.streakTarget, state.activities.streakDays + 1);
-      saveState();
-      closeModal();
-      render();
-      showToast(`Bravo ! Session "${act.name}" validée`);
-    };
-    timerInterval = setInterval(() => {
-      if (!activeTimer || !activeTimer.running) return;
-      if (activeTimer.rem > 0) { activeTimer.rem--; upd(); } else finish();
-    }, 1000);
-    document.getElementById('t-tog').onclick = () => { activeTimer.running = !activeTimer.running; upd(); };
-    document.getElementById('t-done').onclick = finish;
-  }
-
-  function openLogRunModal() {
-    openModal(
-      'Enregistrer une course',
-      `
-        <form class="form-stack" id="f-run">
+        <form class="form-stack" id="f-eg">
+          <div class="field"><label for="eg-t">Titre</label><input id="eg-t" type="text" value="${esc(g.title)}" required /></div>
           <div class="form-row">
-            <div class="field"><label for="rn-dist">Distance (km)</label><input id="rn-dist" type="number" min="0.1" step="0.1" value="5" required /></div>
-            <div class="field"><label for="rn-dur">Durée (min)</label><input id="rn-dur" type="number" min="1" value="30" required /></div>
+            <div class="field"><label for="eg-c">Catégorie</label><select id="eg-c">${['Financier', 'Familial', 'Maison', 'Personnel'].map((c) => `<option ${g.category === c ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+            <div class="field"><label for="eg-u">Unité</label><input id="eg-u" type="text" value="${esc(g.unit)}" required /></div>
           </div>
           <div class="form-row">
-            <div class="field"><label for="rn-hr">FC moy (optionnel)</label><input id="rn-hr" type="number" min="50" max="220" placeholder="154" /></div>
-            <div class="field"><label for="rn-dif">Difficulté (1-10)</label><input id="rn-dif" type="number" min="1" max="10" value="6" required /></div>
+            <div class="field"><label for="eg-cur">Progression actuelle</label><input id="eg-cur" type="number" min="0" step="0.1" value="${g.current || 0}" required /></div>
+            <div class="field"><label for="eg-tar">Cible</label><input id="eg-tar" type="number" min="1" step="0.1" value="${g.target}" required /></div>
           </div>
-          <div class="field"><label for="rn-note">Commentaire</label><input id="rn-note" type="text" placeholder="Sensations..." /></div>
-          <button class="btn-gold" type="submit">Enregistrer & Analyser</button>
+          <div class="field"><label for="eg-link">Lier à un espace d’épargne (auto-sync)</label><select id="eg-link">${savOpts}</select></div>
+          <label class="checkbox-line"><input id="eg-main" type="checkbox" ${g.isMain ? 'checked' : ''} /><span>Objectif principal (mis en avant)</span></label>
+          <label class="checkbox-line"><input id="eg-done" type="checkbox" ${g.done ? 'checked' : ''} /><span>Marquer comme atteint</span></label>
+          <div class="btn-row">
+            <button class="btn-danger" id="eg-del" type="button">Supprimer</button>
+            <button class="btn-gold" type="submit">Enregistrer</button>
+          </div>
         </form>
       `
     );
-    document.getElementById('f-run').onsubmit = (e) => {
+    document.getElementById('f-eg').onsubmit = (e) => {
       e.preventDefault();
-      const distanceKm = roundDT(document.getElementById('rn-dist').value);
-      const durationMin = Number(document.getElementById('rn-dur').value);
-      const paceMin = durationMin / Math.max(0.1, distanceKm);
-      const pace = `${Math.floor(paceMin)}:${String(Math.round((paceMin % 1) * 60)).padStart(2, '0')}`;
-      const speedKmh = roundDT(distanceKm / (durationMin / 60));
-      state.sport.sessions.push({
-        id: uid('sp'),
-        type: 'course',
-        date: todayISO(),
-        distanceKm,
-        durationMin,
-        pace,
-        speedKmh,
-        hr: Number(document.getElementById('rn-hr').value) || null,
-        difficulty: Number(document.getElementById('rn-dif').value) || 5,
-        notes: document.getElementById('rn-note').value.trim(),
+      g.title = document.getElementById('eg-t').value.trim();
+      g.category = document.getElementById('eg-c').value;
+      g.unit = document.getElementById('eg-u').value.trim();
+      g.current = roundDT(document.getElementById('eg-cur').value);
+      g.target = roundDT(document.getElementById('eg-tar').value);
+      const linkVal = document.getElementById('eg-link').value;
+      if (linkVal) g.linkedSavingId = linkVal;
+      else delete g.linkedSavingId;
+      const isMain = document.getElementById('eg-main').checked;
+      if (isMain) {
+        state.goals.forEach((x) => { x.isMain = x.id === g.id; });
+      } else {
+        g.isMain = false;
+      }
+      g.done = document.getElementById('eg-done').checked;
+      saveState();
+      closeModal();
+      render();
+      showToast('Objectif mis à jour');
+    };
+    document.getElementById('eg-del').onclick = () => {
+      openConfirmModal('Supprimer cet objectif ?', `Supprimer définitivement « ${g.title} » ?`, () => {
+        state.goals = state.goals.filter((x) => x.id !== g.id);
+        saveState();
+        render();
+        showToast('Objectif supprimé');
       });
-      saveState();
-      closeModal();
-      render();
-      showToast(`Course enregistrée · Allure ${pace}/km (${speedKmh} km/h)`);
-    };
-  }
-
-  function openLogStrengthModal() {
-    openModal(
-      'Enregistrer renforcement',
-      `
-        <form class="form-stack" id="f-str">
-          <div class="field"><label for="sr-ex">Exercices</label><input id="sr-ex" type="text" placeholder="Pompes, Squats, Gainage" required /></div>
-          <div class="form-row">
-            <div class="field"><label for="sr-sets">Séries</label><input id="sr-sets" type="number" min="1" value="3" required /></div>
-            <div class="field"><label for="sr-reps">Répétitions</label><input id="sr-reps" type="text" value="12" required /></div>
-          </div>
-          <div class="form-row">
-            <div class="field"><label for="sr-dur">Durée (min)</label><input id="sr-dur" type="number" min="5" value="25" required /></div>
-            <div class="field"><label for="sr-rest">Repos (sec)</label><input id="sr-rest" type="number" min="10" value="60" required /></div>
-          </div>
-          <div class="field"><label for="sr-dif">Difficulté (1-10)</label><input id="sr-dif" type="number" min="1" max="10" value="6" required /></div>
-          <button class="btn-gold" type="submit">Enregistrer la séance</button>
-        </form>
-      `
-    );
-    document.getElementById('f-str').onsubmit = (e) => {
-      e.preventDefault();
-      state.sport.sessions.push({
-        id: uid('sp'),
-        type: 'renforcement',
-        date: todayISO(),
-        exercises: document.getElementById('sr-ex').value.trim(),
-        sets: Number(document.getElementById('sr-sets').value),
-        reps: document.getElementById('sr-reps').value.trim(),
-        durationMin: Number(document.getElementById('sr-dur').value),
-        restSec: Number(document.getElementById('sr-rest').value),
-        difficulty: Number(document.getElementById('sr-dif').value),
-        notes: '',
-      });
-      saveState();
-      closeModal();
-      render();
-      showToast('Séance renforcement enregistrée');
-    };
-  }
-
-  function openSportProgramModal() {
-    const p = state.sport.program;
-    openModal(
-      'Créer / Modifier programme',
-      `
-        <form class="form-stack" id="f-prog">
-          <div class="field"><label for="pg-goal">Objectif</label><select id="pg-goal">${SPORT_GOALS.map((g) => `<option ${g === p.goal ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
-          <div class="form-row">
-            <div class="field"><label for="pg-lvl">Niveau</label><select id="pg-lvl"><option ${p.level === 'Débutant' ? 'selected' : ''}>Débutant</option><option ${p.level === 'Intermédiaire' ? 'selected' : ''}>Intermédiaire</option><option ${p.level === 'Avancé' ? 'selected' : ''}>Avancé</option></select></div>
-            <div class="field"><label for="pg-spw">Séances/sem</label><input id="pg-spw" type="number" min="1" max="7" value="${p.sessionsPerWeek}" required /></div>
-          </div>
-          <div class="form-row">
-            <div class="field"><label for="pg-wks">Durée (semaines)</label><input id="pg-wks" type="number" min="2" max="24" value="${p.durationWeeks}" required /></div>
-            <div class="field"><label for="pg-min">Min/séance</label><input id="pg-min" type="number" min="15" max="120" value="${p.minutesPerSession}" required /></div>
-          </div>
-          <div class="field"><label for="pg-eq">Matériel</label><input id="pg-eq" type="text" value="${esc(p.equipment)}" /></div>
-          <button class="btn-gold" type="submit">Générer le programme</button>
-        </form>
-      `
-    );
-    document.getElementById('f-prog').onsubmit = (e) => {
-      e.preventDefault();
-      p.goal = document.getElementById('pg-goal').value;
-      p.level = document.getElementById('pg-lvl').value;
-      p.sessionsPerWeek = Number(document.getElementById('pg-spw').value);
-      p.durationWeeks = Number(document.getElementById('pg-wks').value);
-      p.minutesPerSession = Number(document.getElementById('pg-min').value);
-      p.equipment = document.getElementById('pg-eq').value.trim();
-      const daysAll = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-      p.days = daysAll.slice(0, Math.min(7, p.sessionsPerWeek));
-      p.plan = p.days.map((d, idx) => ({
-        day: d,
-        title: idx % 2 === 0 ? `Séance ${p.goal}` : 'Renforcement & mobilité',
-        detail: `${p.minutesPerSession} min · Niveau ${p.level}`,
-      }));
-      saveState();
-      closeModal();
-      render();
-      showToast('Programme sportif généré');
     };
   }
 
@@ -3260,14 +3555,33 @@
         saveState();
         render();
         break;
+      case 'open-profile-modal':
+        openProfileModal();
+        break;
+      case 'add-member':
+        openAddMemberModal();
+        break;
+      case 'rename-member':
+        openRenameMemberModal(el.getAttribute('data-name'));
+        break;
+      case 'del-member':
+        deleteMemberWithConfirm(el.getAttribute('data-name'));
+        break;
+      case 'toggle-privacy':
+        state.settings = state.settings || {};
+        state.settings.privacyMode = !state.settings.privacyMode;
+        saveState();
+        render();
+        showToast(state.settings.privacyMode ? 'Mode discret activé' : 'Montants visibles');
+        break;
       case 'go-fin':
         route = 'finances';
         finTab = el.getAttribute('data-tab') || 'enveloppes';
         render();
         break;
-      case 'go-act':
-        route = 'activites';
-        actTab = el.getAttribute('data-tab') || 'habitudes';
+      case 'go-plus':
+        route = 'plus';
+        plusTab = el.getAttribute('data-tab') || 'stock';
         render();
         break;
       case 'go-assistant':
@@ -3283,6 +3597,10 @@
         finTagFilter = el.getAttribute('data-tag');
         render();
         break;
+      case 'set-fin-person':
+        finPersonFilter = el.getAttribute('data-person');
+        render();
+        break;
       case 'edit-expense':
         openEditExpenseModal(id);
         break;
@@ -3291,10 +3609,6 @@
         break;
       case 'print-report':
         window.print();
-        break;
-      case 'set-act-tab':
-        actTab = el.getAttribute('data-tab');
-        render();
         break;
       case 'set-plus-tab':
         plusTab = el.getAttribute('data-tab');
@@ -3308,6 +3622,10 @@
       case 'set-stock-filter':
         stockFilter = el.getAttribute('data-filter');
         stockOnlyAlerts = false;
+        render();
+        break;
+      case 'set-stock-zone':
+        stockZoneFilter = el.getAttribute('data-zone');
         render();
         break;
       case 'toggle-stock-alerts':
@@ -3396,6 +3714,7 @@
               dateTime: `${todayISO()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
               monthKey: state.activeMonth,
               category: alimEnv.name,
+              person: 'Famille',
               note: 'Converti depuis la liste de courses',
               tag: 'Nécessaire',
             });
@@ -3414,6 +3733,7 @@
                   name: c.name,
                   qty: c.qty,
                   unit: 'unités',
+                  zone: 'Placard',
                   price: c.price,
                   category: 'Alimentation',
                   purchasedAt: todayISO(),
@@ -3434,9 +3754,6 @@
         );
         break;
       }
-      case 'start-rest-timer':
-        openRestTimerModal(Number(el.getAttribute('data-sec')) || 60);
-        break;
       case 'install-pwa':
         if (deferredInstallPrompt) {
           deferredInstallPrompt.prompt();
@@ -3598,47 +3915,6 @@
           showToast('Créance ajoutée (hors disponible)');
         };
         break;
-      case 'start-activity':
-        openActivityTimerModal(id);
-        break;
-      case 'open-add-activity':
-        openModal(
-          'Nouvelle activité',
-          `
-            <form class="form-stack" id="f-nact">
-              <div class="field"><label for="na-name">Nom</label><input id="na-name" type="text" placeholder="Méditation, Étirements..." required /></div>
-              <div class="form-row">
-                <div class="field"><label for="na-min">Objectif (min)</label><input id="na-min" type="number" min="5" value="20" required /></div>
-                <div class="field"><label for="na-freq">Fréquence</label><select id="na-freq"><option value="quotidien">Quotidien</option><option value="hebdomadaire">Hebdomadaire</option></select></div>
-              </div>
-              <button class="btn-gold" type="submit">Créer</button>
-            </form>
-          `
-        );
-        document.getElementById('f-nact').onsubmit = (ev) => {
-          ev.preventDefault();
-          state.activities.items.push({ id: uid('act'), name: document.getElementById('na-name').value.trim(), targetMin: Number(document.getElementById('na-min').value), freq: document.getElementById('na-freq').value, icon: 'run', doneToday: false });
-          saveState();
-          closeModal();
-          render();
-          showToast('Activité ajoutée');
-        };
-        break;
-      case 'checkin-streak':
-        state.activities.streakDays = Math.min(state.activities.streakTarget, state.activities.streakDays + 1);
-        saveState();
-        render();
-        showToast(`Série : ${state.activities.streakDays} / ${state.activities.streakTarget} jours`);
-        break;
-      case 'open-sport-program':
-        openSportProgramModal();
-        break;
-      case 'open-log-run':
-        openLogRunModal();
-        break;
-      case 'open-log-strength':
-        openLogStrengthModal();
-        break;
       case 'open-add-avoided':
         openModal(
           'Dépense évitée (potentielle)',
@@ -3672,6 +3948,9 @@
       case 'open-add-stock':
         openAddStockModal();
         break;
+      case 'open-goal':
+        openGoalModal(id);
+        break;
       case 'toggle-goal': {
         const g = state.goals.find((x) => x.id === id);
         if (g) {
@@ -3682,30 +3961,52 @@
         }
         break;
       }
-      case 'open-add-goal':
+      case 'open-add-goal': {
+        const savOpts = [
+          `<option value="">Aucun (suivi manuel)</option>`,
+          ...state.savingsSpaces.map((s) => `<option value="${esc(s.id)}">Épargne · ${esc(s.name)} (${money(s.balance)})</option>`),
+        ].join('');
         openModal(
           'Nouvel objectif',
           `
             <form class="form-stack" id="f-ngl">
               <div class="field"><label for="ng-t">Titre</label><input id="ng-t" type="text" required /></div>
               <div class="form-row">
-                <div class="field"><label for="ng-c">Catégorie</label><select id="ng-c"><option>Financier</option><option>Sportif</option><option>Personnel</option><option>Familial</option></select></div>
+                <div class="field"><label for="ng-c">Catégorie</label><select id="ng-c"><option>Financier</option><option>Familial</option><option>Maison</option><option>Personnel</option></select></div>
                 <div class="field"><label for="ng-tar">Cible</label><input id="ng-tar" type="number" min="1" value="10" required /></div>
               </div>
               <div class="field"><label for="ng-u">Unité</label><input id="ng-u" type="text" value="DT" required /></div>
+              <div class="field"><label for="ng-link">Lier à un espace d’épargne (optionnel)</label><select id="ng-link">${savOpts}</select></div>
+              <label class="checkbox-line"><input id="ng-main" type="checkbox" /><span>Définir comme objectif principal</span></label>
               <button class="btn-gold" type="submit">Créer l’objectif</button>
             </form>
           `
         );
         document.getElementById('f-ngl').onsubmit = (ev) => {
           ev.preventDefault();
-          state.goals.push({ id: uid('g'), category: document.getElementById('ng-c').value, title: document.getElementById('ng-t').value.trim(), current: 0, target: Number(document.getElementById('ng-tar').value), unit: document.getElementById('ng-u').value.trim(), done: false });
+          const newGoal = {
+            id: uid('g'),
+            category: document.getElementById('ng-c').value,
+            title: document.getElementById('ng-t').value.trim(),
+            current: 0,
+            target: Number(document.getElementById('ng-tar').value),
+            unit: document.getElementById('ng-u').value.trim(),
+            done: false,
+            isMain: document.getElementById('ng-main').checked,
+          };
+          const linkVal = document.getElementById('ng-link').value;
+          if (linkVal) newGoal.linkedSavingId = linkVal;
+          if (newGoal.isMain) {
+            state.goals.forEach((x) => { x.isMain = false; });
+          }
+          state.goals.push(newGoal);
           saveState();
           closeModal();
           render();
           showToast('Objectif ajouté');
         };
         break;
+      }
       case 'export-json': {
         state.lastBackupAt = new Date().toISOString();
         saveState();

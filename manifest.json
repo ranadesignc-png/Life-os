@@ -2,7 +2,7 @@
   "id": "./",
   "name": "Family Guard — Life OS",
   "short_name": "FamilyGuard",
-  "description": "Assistant familial intelligent : budget, enveloppes, stock maison, factures, épargne, dettes, sport et habitudes.",
+  "description": "Assistant familial intelligent : budget, enveloppes, stock maison, factures, épargne, dettes et objectifs.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

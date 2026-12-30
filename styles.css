@@ -193,7 +193,7 @@ svg {
 }
 
 /* =========================================================
-   BARRE DE NAVIGATION INFÉRIEURE (5 onglets)
+   BARRE DE NAVIGATION INFÉRIEURE (4 onglets)
    ========================================================= */
 .bottom-nav {
   position: absolute;
@@ -204,7 +204,7 @@ svg {
   height: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
   padding: 2px 6px env(safe-area-inset-bottom, 0px);
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   align-items: center;
   background: rgba(6, 13, 33, 0.94);
   backdrop-filter: blur(22px);
@@ -750,6 +750,27 @@ svg {
   align-items: center;
   gap: 10px;
   margin-top: 34px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.greeting-edit-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-left: 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: #ffe58f;
+  background: rgba(255, 229, 143, 0.14);
+  border: 1px solid rgba(255, 229, 143, 0.35);
+  vertical-align: middle;
 }
 
 .avatar-ring {
@@ -1182,42 +1203,6 @@ svg {
 .stock-card-meta {
   font-size: 10px;
   color: var(--text-muted);
-}
-
-/* Hero activité */
-.activity-hero {
-  position: relative;
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  min-height: 162px;
-  margin-bottom: 11px;
-  border: 1px solid rgba(154, 190, 255, 0.3);
-  background: linear-gradient(135deg, #273d94, #0f1f4c);
-  box-shadow: var(--shadow-card);
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  padding: 16px;
-}
-
-.activity-hero-scrim {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: linear-gradient(90deg, rgba(10, 18, 46, 0.05) 38%, rgba(8, 16, 42, 0.72) 100%);
-}
-
-.activity-hero-quote {
-  position: relative;
-  z-index: 2;
-  max-width: 145px;
-  text-align: right;
-  font-family: var(--font-display);
-  font-size: 17.5px;
-  font-weight: 800;
-  line-height: 1.2;
-  color: #fff;
-  text-shadow: 0 3px 16px rgba(4, 10, 28, 0.95);
 }
 
 .activity-row {
@@ -1657,31 +1642,6 @@ svg {
 .tag-opt.selected {
   border-color: var(--gold);
   background: rgba(248, 200, 76, 0.2);
-  color: var(--gold-light);
-}
-
-.timer-ring-wrap {
-  position: relative;
-  width: 158px;
-  height: 158px;
-  margin: 0 auto 10px;
-}
-
-.timer-ring-wrap svg {
-  width: 158px;
-  height: 158px;
-  transform: rotate(-90deg);
-}
-
-.timer-time {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-family: var(--font-display);
-  font-size: 34px;
-  font-weight: 800;
   color: var(--gold-light);
 }
 
@@ -2273,6 +2233,29 @@ body.oled-mode .bottom-nav {
   .mini-stat-label {
     color: #475569 !important;
   }
+}
+
+.icon-btn.is-active {
+  border-color: rgba(248, 200, 76, 0.72);
+  color: var(--gold-light);
+  background: rgba(248, 200, 76, 0.16);
+}
+
+.goal-hero-card.clickable {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.goal-hero-card.clickable:active {
+  transform: scale(0.985);
+}
+
+.stock-zone-tag {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: #93c5fd;
+  letter-spacing: 0.01em;
 }
 
 /* =========================================================
