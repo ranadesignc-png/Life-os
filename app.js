@@ -18,6 +18,7 @@
   };
 
   const EXPENSE_TAGS = ['Nécessaire', 'Plaisir choisi', 'Évitable', 'Regrettable'];
+  const OUT_OF_ENVELOPE_ID = '__hors_enveloppe__';
   const DEFAULT_FAMILY_MEMBERS = ['Famille', 'Rana', 'Walid', 'Enfant', 'Parent'];
   const AVOIDED_CATS = ['Café', 'Jus', 'Cigarettes', 'Achat impulsif', 'Autres'];
   const STOCK_CATS = ['Alimentation', 'Boissons', 'Nettoyage', 'Papier', 'Divers'];
@@ -375,6 +376,14 @@
     return roundDT(getMonthExpenses(mk).reduce((s, e) => s + Number(e.amount || 0), 0));
   }
 
+  function getOutOfEnvelopeSpentMonth(mk = state.activeMonth) {
+    return roundDT(
+      getMonthExpenses(mk)
+        .filter((e) => e.envelopeId === OUT_OF_ENVELOPE_ID)
+        .reduce((s, e) => s + Number(e.amount || 0), 0)
+    );
+  }
+
   function getEnvelopeStats(env, mk = state.activeMonth) {
     const carryover = roundDT(env.carryoverByMonth?.[mk] || 0);
     const allocated = roundDT(env.allocatedByMonth?.[mk] ?? 0);
@@ -435,15 +444,16 @@
     return roundDT(state.avoidedExpenses.reduce((s, a) => s + Number(a.amount || 0), 0));
   }
 
-  // Argent disponible réel = revenus réels du mois + base - allocations du mois - paiements directs factures/dettes/épargne
+  // Argent disponible réel = revenus réels du mois + base - allocations du mois - dépenses hors enveloppe - paiements directs factures/dettes/épargne
   // (Les réserves protégées, l'argent à recevoir et les dépenses évitées ne sont JAMAIS inclus ici.)
   function getUnallocatedAvailable(mk = state.activeMonth) {
     const inc = getTotalIncomeMonth(mk);
     const alloc = getTotalAllocatedMonth(mk);
+    const outOfEnv = getOutOfEnvelopeSpentMonth(mk);
     const billsDirect = roundDT(state.billsDirectPaidByMonth?.[mk] || 0);
     const debtsDirect = roundDT(state.debtPaidByMonth?.[mk] || 0);
     const savDirect = roundDT(state.savingsDirectByMonth?.[mk] || 0);
-    return roundDT(state.openingCash + inc - alloc - billsDirect - debtsDirect - savDirect);
+    return roundDT(state.openingCash + inc - alloc - outOfEnv - billsDirect - debtsDirect - savDirect);
   }
 
   function getBillMonthlyProvision(bill) {
@@ -900,17 +910,31 @@
       return true;
     });
 
+    const outOfEnvSpent = getOutOfEnvelopeSpentMonth();
+    const outOfEnvCount = monthExps.filter((e) => e.envelopeId === OUT_OF_ENVELOPE_ID).length;
+    const outOfEnvCard = `
+      <button class="list-item" style="width:100%;text-align:left;cursor:pointer;margin-bottom:10px;border-color:rgba(196,181,253,0.32)" data-action="open-add-out-of-env" type="button">
+        <div style="min-width:0;flex:1">
+          <div class="row-title" style="font-size:13.5px;color:#ddd6fe">Hors enveloppe (${outOfEnvCount})</div>
+          <div class="muted-line">Déduit directement de l’argent disponible réel · Appuyer pour ajouter</div>
+        </div>
+        <strong class="tabular" style="color:${outOfEnvSpent > 0 ? '#ff9bb0' : '#c4b5fd'};white-space:nowrap">${outOfEnvSpent > 0 ? '-' : ''}${money(outOfEnvSpent)}</strong>
+      </button>
+    `;
+
     const isFiltered = Boolean(q || finTagFilter !== 'Toutes' || finPersonFilter !== 'Tous');
     const expRows = filteredExps
       .slice(0, isFiltered ? 40 : 6)
       .map((t) => {
-        const env = state.envelopes.find((x) => x.id === t.envelopeId);
+        const isOut = t.envelopeId === OUT_OF_ENVELOPE_ID;
+        const env = isOut ? null : state.envelopes.find((x) => x.id === t.envelopeId);
+        const catLabel = isOut ? 'Hors enveloppe' : (env ? env.name : t.category);
         const personLabel = t.person && t.person !== 'Famille' ? ` · ${t.person}` : '';
         return `
           <button class="list-item" style="width:100%;text-align:left;cursor:pointer" data-action="edit-expense" data-id="${esc(t.id)}" type="button">
             <div style="min-width:0;flex:1">
               <div class="row-title" style="font-size:13px">${esc(t.description)}</div>
-              <div class="muted-line">${esc(env ? env.name : t.category)} · ${esc(t.tag)}${esc(personLabel)} · ${esc(t.dateTime)}</div>
+              <div class="muted-line">${isOut ? `<span style="color:#c4b5fd">${esc(catLabel)}</span>` : esc(catLabel)} · ${esc(t.tag)}${esc(personLabel)} · ${esc(t.dateTime)}</div>
             </div>
             <strong class="tabular" style="color:#ff9bb0;white-space:nowrap">-${money(t.amount)}</strong>
           </button>
@@ -920,6 +944,7 @@
 
     return `
       <div class="stack-list">${cards}</div>
+      ${outOfEnvCard}
       <div class="btn-row" style="margin-bottom:8px">
         <button class="btn-ghost" data-action="open-rollover" type="button">Reporter soldes</button>
         <button class="btn-gold" data-action="open-add-expense" type="button">+ Dépense</button>
@@ -1282,11 +1307,16 @@
       return `<div class="list-item"><span class="row-title" style="font-size:13px">${tag}</span><span class="muted-line tabular"><strong style="color:#fff">${money(sum)}</strong> (${pct}%)</span></div>`;
     }).join('');
 
-    const byEnvelope = state.envelopes
-      .map((env) => {
+    const outOfEnvSum = getOutOfEnvelopeSpentMonth();
+    const byEnvelope = [
+      ...state.envelopes.map((env) => {
         const st = getEnvelopeStats(env);
         return { name: env.name, spent: st.spent, pct: totalExp > 0 ? Math.round((st.spent / totalExp) * 100) : 0, color: env.color };
-      })
+      }),
+      ...(outOfEnvSum > 0
+        ? [{ name: 'Hors enveloppe', spent: outOfEnvSum, pct: totalExp > 0 ? Math.round((outOfEnvSum / totalExp) * 100) : 0, color: '#c4b5fd' }]
+        : []),
+    ]
       .filter((x) => x.spent > 0)
       .sort((a, b) => b.spent - a.spent)
       .map(
@@ -2311,7 +2341,10 @@
     const baseMembers = getFamilyMembers();
     const memberSet = baseMembers.includes(currentPerson) ? baseMembers : [currentPerson, ...baseMembers];
     const personOpts = memberSet.map((m) => `<option value="${esc(m)}" ${m === currentPerson ? 'selected' : ''}>${esc(m)}</option>`).join('');
-    const envOpts = state.envelopes.map((e) => `<option value="${esc(e.id)}" ${e.id === exp.envelopeId ? 'selected' : ''}>${esc(e.name)}</option>`).join('');
+    const isCurrentOut = exp.envelopeId === OUT_OF_ENVELOPE_ID;
+    const envOpts =
+      state.envelopes.map((e) => `<option value="${esc(e.id)}" ${e.id === exp.envelopeId ? 'selected' : ''}>${esc(e.name)}</option>`).join('') +
+      `<option value="${OUT_OF_ENVELOPE_ID}" ${isCurrentOut ? 'selected' : ''}>Hors enveloppe (Argent disponible réel)</option>`;
     openModal(
       'Modifier la dépense',
       `
@@ -2346,7 +2379,10 @@
       };
     });
     document.getElementById('ee-del').onclick = () => {
-      openConfirmModal('Annuler la dépense ?', 'Le montant sera automatiquement recrédité à l’enveloppe.', () => {
+      const creditMsg = isCurrentOut
+        ? 'Le montant sera automatiquement recrédité à votre argent disponible réel.'
+        : 'Le montant sera automatiquement recrédité à l’enveloppe.';
+      openConfirmModal('Annuler la dépense ?', creditMsg, () => {
         state.expenses = state.expenses.filter((x) => x.id !== expId);
         saveState();
         render();
@@ -2355,11 +2391,13 @@
     };
     document.getElementById('f-ed-exp').onsubmit = (e) => {
       e.preventDefault();
-      const newEnv = state.envelopes.find((x) => x.id === document.getElementById('ee-env').value);
+      const pickedEnvId = document.getElementById('ee-env').value;
+      const isOut = pickedEnvId === OUT_OF_ENVELOPE_ID;
+      const newEnv = isOut ? null : state.envelopes.find((x) => x.id === pickedEnvId);
       const amount = roundDT(document.getElementById('ee-amt').value);
-      if (!newEnv || amount <= 0) return;
-      exp.envelopeId = newEnv.id;
-      exp.category = newEnv.name;
+      if ((!isOut && !newEnv) || amount <= 0) return;
+      exp.envelopeId = isOut ? OUT_OF_ENVELOPE_ID : newEnv.id;
+      exp.category = isOut ? 'Hors enveloppe' : newEnv.name;
       exp.person = document.getElementById('ee-person').value || 'Famille';
       exp.description = document.getElementById('ee-desc').value.trim();
       exp.amount = amount;
@@ -2514,11 +2552,13 @@
 
   function openAddExpenseModal(defaultEnvId) {
     let selectedTag = 'Nécessaire';
-    const envOpts = state.envelopes.map((e) => `<option value="${esc(e.id)}" ${e.id === defaultEnvId ? 'selected' : ''}>${esc(e.name)} (reste ${money(getEnvelopeStats(e).remaining)})</option>`).join('');
+    const envOpts =
+      state.envelopes.map((e) => `<option value="${esc(e.id)}" ${e.id === defaultEnvId ? 'selected' : ''}>${esc(e.name)} (reste ${money(getEnvelopeStats(e).remaining)})</option>`).join('') +
+      `<option value="${OUT_OF_ENVELOPE_ID}" ${defaultEnvId === OUT_OF_ENVELOPE_ID ? 'selected' : ''}>Hors enveloppe (dispo ${money(getUnallocatedAvailable())})</option>`;
     const personOpts = getFamilyMembers().map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
     const zoneOpts = STOCK_ZONES.filter((z) => z !== 'Toutes').map((z) => `<option value="${esc(z)}" ${z === 'Placard' ? 'selected' : ''}>${esc(z)}</option>`).join('');
     openModal(
-      'Nouvelle Dépense',
+      defaultEnvId === OUT_OF_ENVELOPE_ID ? 'Dépense hors enveloppe' : 'Nouvelle Dépense',
       `
         <form class="form-stack" id="f-exp">
           <div class="form-row">
@@ -2575,22 +2615,24 @@
     document.getElementById('f-exp').onsubmit = (e) => {
       e.preventDefault();
       const envId = document.getElementById('ex-env').value;
-      const env = state.envelopes.find((x) => x.id === envId);
+      const isOut = envId === OUT_OF_ENVELOPE_ID;
+      const env = isOut ? null : state.envelopes.find((x) => x.id === envId);
+      const targetName = isOut ? 'Hors enveloppe' : env?.name;
       const description = document.getElementById('ex-desc').value.trim();
       const amount = roundDT(document.getElementById('ex-amt').value);
       const person = document.getElementById('ex-person').value || 'Famille';
       const note = document.getElementById('ex-note').value.trim();
-      if (!env || !description || amount <= 0) return;
+      if ((!isOut && !env) || !description || amount <= 0) return;
 
       const now = new Date();
       state.expenses.unshift({
         id: uid('exp'),
-        envelopeId: env.id,
+        envelopeId: isOut ? OUT_OF_ENVELOPE_ID : env.id,
         description,
         amount,
         dateTime: `${todayISO()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`,
         monthKey: state.activeMonth,
-        category: env.name,
+        category: targetName,
         person,
         note,
         tag: selectedTag,
@@ -2608,7 +2650,7 @@
           existing.zone = sZone;
           existing.priceHistory = existing.priceHistory || [];
           if (unitPrice > 0 && unitPrice !== existing.price) existing.priceHistory.unshift({ date: todayISO(), price: unitPrice });
-          existing.history.unshift({ date: todayISO(), type: 'Entrée', delta: sQty, note: `Achat (${env.name})` });
+          existing.history.unshift({ date: todayISO(), type: 'Entrée', delta: sQty, note: `Achat (${targetName})` });
         } else {
           state.stockItems.push({
             id: uid('st'),
@@ -2624,7 +2666,7 @@
             isMajorPurchase: false,
             icon: 'can',
             priceHistory: unitPrice > 0 ? [{ date: todayISO(), price: unitPrice }] : [],
-            history: [{ date: todayISO(), type: 'Entrée', delta: sQty, note: `Achat (${env.name})` }],
+            history: [{ date: todayISO(), type: 'Entrée', delta: sQty, note: `Achat (${targetName})` }],
           });
         }
       }
@@ -2632,7 +2674,11 @@
       saveState();
       closeModal();
       render();
-      showToast(`-${money(amount)} déduit de ${env.name}${chk.checked ? ' + stock mis à jour' : ''}`);
+      showToast(
+        isOut
+          ? `-${money(amount)} déduit de l’argent disponible réel${chk.checked ? ' + stock mis à jour' : ''}`
+          : `-${money(amount)} déduit de ${targetName}${chk.checked ? ' + stock mis à jour' : ''}`
+      );
     };
   }
 
@@ -3816,6 +3862,9 @@
         break;
       case 'open-add-expense':
         openAddExpenseModal();
+        break;
+      case 'open-add-out-of-env':
+        openAddExpenseModal(OUT_OF_ENVELOPE_ID);
         break;
       case 'open-rollover':
         openRolloverModal();
