@@ -2686,7 +2686,16 @@
     const fromEnv = state.envelopes.find((e) => e.id === fromEnvId);
     if (!fromEnv) return;
     const maxAmt = Math.max(0, getEnvelopeStats(fromEnv).remaining);
+    if (maxAmt <= 0) {
+      openModal(
+        `Transférer depuis ${fromEnv.name}`,
+        `<div class="note-box">Aucun solde restant transférable dans « ${esc(fromEnv.name)} ».</div><button class="btn-gold" id="tr-empty-ok" type="button" style="width:100%">Compris</button>`
+      );
+      document.getElementById('tr-empty-ok').onclick = closeModal;
+      return;
+    }
     const destOpts = [
+      `<option value="hors:${OUT_OF_ENVELOPE_ID}">Hors enveloppe (Argent disponible réel)</option>`,
       ...state.envelopes.filter((e) => e.id !== fromEnvId).map((e) => `<option value="env:${esc(e.id)}">Enveloppe · ${esc(e.name)}</option>`),
       ...state.savingsSpaces.map((s) => `<option value="sav:${esc(s.id)}">Épargne · ${esc(s.name)}</option>`),
     ].join('');
@@ -2697,7 +2706,7 @@
         <form class="form-stack" id="f-tr">
           <div class="muted-line tabular">Solde restant transférable : ${money(maxAmt)}</div>
           <div class="field"><label for="tr-dest">Destination</label><select id="tr-dest">${destOpts}</select></div>
-          <div class="field"><label for="tr-amt">Montant (${esc(state.profile.currency)})</label><input id="tr-amt" type="number" min="1" step="0.1" max="${maxAmt}" value="${Math.min(50, maxAmt)}" required /></div>
+          <div class="field"><label for="tr-amt">Montant (${esc(state.profile.currency)})</label><input id="tr-amt" type="number" min="0.01" step="0.01" max="${maxAmt}" value="${roundDT(Math.min(50, maxAmt))}" required /></div>
           <button class="btn-gold" type="submit">Confirmer le transfert</button>
         </form>
       `
@@ -2711,22 +2720,31 @@
         showToast('Montant supérieur au solde disponible.');
         return;
       }
+      fromEnv.allocatedByMonth = fromEnv.allocatedByMonth || {};
       fromEnv.allocatedByMonth[state.activeMonth] = roundDT((fromEnv.allocatedByMonth[state.activeMonth] || 0) - amt);
-      if (kind === 'env') {
+      let toastMsg = `Transfert de ${money(amt)} effectué`;
+      if (kind === 'hors') {
+        toastMsg = `${money(amt)} transféré vers hors enveloppe (disponible réel)`;
+      } else if (kind === 'env') {
         const dest = state.envelopes.find((x) => x.id === destId);
-        if (dest) dest.allocatedByMonth[state.activeMonth] = roundDT((dest.allocatedByMonth[state.activeMonth] || 0) + amt);
+        if (dest) {
+          dest.allocatedByMonth = dest.allocatedByMonth || {};
+          dest.allocatedByMonth[state.activeMonth] = roundDT((dest.allocatedByMonth[state.activeMonth] || 0) + amt);
+          toastMsg = `${money(amt)} transféré vers ${dest.name}`;
+        }
       } else {
         const sav = state.savingsSpaces.find((x) => x.id === destId);
         if (sav) {
           sav.balance = roundDT(sav.balance + amt);
           sav.history.unshift({ id: uid('sh'), date: todayISO(), delta: amt, note: `Transfert depuis ${fromEnv.name}` });
+          toastMsg = `${money(amt)} transféré vers ${sav.name}`;
         }
       }
       state.transfers.unshift({ id: uid('tr'), fromId: fromEnvId, toType: kind, toId: destId, amount: amt, monthKey: state.activeMonth, date: todayISO() });
       saveState();
       closeModal();
       render();
-      showToast(`Transfert de ${money(amt)} effectué`);
+      showToast(toastMsg);
     };
   }
 
